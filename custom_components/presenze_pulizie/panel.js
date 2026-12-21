@@ -7,73 +7,108 @@ const esc = (s) =>
       ],
   );
 const today = () => new Date().toLocaleDateString("sv-SE");
-const euro = (c) =>
-  (c / 100).toLocaleString("it-IT", { style: "currency", currency: "EUR" });
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-const duration = (v) => mins(v.end) - mins(v.start);
+const worked = (v) =>
+  ["Presente", "Permesso"].includes(v.status) ? mins(v.end) - mins(v.start) : 0;
 const hours = (m) =>
-  Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min";
-const cost = (v) => Math.round((duration(v) * v.rate) / 60);
-const day = (d) =>
-  new Date(d + "T12:00:00").toLocaleDateString("it-IT", {
-    weekday: "short",
+  Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+const shift = (day, n) => {
+  const d = new Date(day + "T12:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const weekday = (d) => new Date(d + "T12:00Z").getUTCDay();
+const dateLabel = (d) =>
+  new Date(d + "T12:00Z").toLocaleDateString("it-IT", {
     day: "numeric",
     month: "short",
-    year: "numeric",
+    timeZone: "UTC",
   });
 const summary = (v) =>
   v
     ? esc(
-        day(v.day) +
-          " · " +
-          v.start +
-          " – " +
-          v.end +
-          " · " +
-          euro(v.rate) +
-          "/h · " +
-          (v.paid ? "Pagato" : "Da saldare") +
-          " " +
+        [
+          v.day,
+          v.site,
+          v.status,
+          v.start,
+          v.end,
+          hours(v.planned) + " previste",
+          v.holiday,
           v.note,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       )
     : "Eliminata";
+const states = [
+  "Prevista",
+  "Presente",
+  "Permesso",
+  "Ferie",
+  "Assente",
+  "Festività",
+  "Riposo",
+];
+const totals = (a) => {
+  const sum = (f) => a.reduce((n, v) => n + f(v), 0);
+  return {
+    worked: sum(worked),
+    planned: sum((v) => v.planned),
+    absent: sum((v) => +(v.status === "Assente")),
+    leave: sum((v) => +(v.status === "Ferie")),
+  };
+};
 class Register extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this.month = today().slice(0, 7);
     this.shadowRoot.innerHTML = `<style>
-    :host{display:block;height:100%;overflow:auto;background:var(--primary-background-color,#f3f6f7);color:var(--primary-text-color,#182924);font:15px/1.5 system-ui;--accent:#116b60;--line:var(--divider-color,#d7e2df)}
-    *{box-sizing:border-box}header,section,nav,footer,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    header{padding:10px 16px;background:var(--app-header-background-color,#116b60);color:var(--app-header-text-color,white);font-size:19px}
-    main{max-width:920px;margin:auto;padding:20px 16px 70px}
-    button,input,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-width:0}
-    button{cursor:pointer;font-weight:550}button:hover{filter:brightness(.92);box-shadow:0 0 0 1px currentColor}button:disabled{opacity:.5}
-    header button{border:0;font-size:20px;padding:3px 8px}
-    .primary{background:var(--accent);color:white;border-color:transparent}
-    section,article,details,dialog{background:var(--card-background-color,white);border-radius:15px;padding:18px;border:1px solid var(--line);margin:16px 0}
-    section{justify-content:space-between}strong{font-size:clamp(18px,3vw,26px);display:block;font-variant-numeric:tabular-nums}
-    small,label{display:block;font-size:14px}small{color:var(--secondary-text-color,#556964)}nav,.line{justify-content:space-between}
-    .line{padding:14px 0;overflow-wrap:anywhere}.line+.line{border-top:1px solid var(--line)}.line div{flex:1;min-width:130px}
-    h2{margin:0 0 14px;font-size:21px}p{overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}
-    dialog{margin:auto;color:inherit;width:min(460px,95vw);max-height:92dvh;overflow:auto}dialog::backdrop{background:#102b3277}
-    label{margin:10px 0}input:not([type=checkbox]),textarea{width:100%;display:block}input[type=month]{width:auto;max-width:100%}
-    form section{padding:0;border:0;margin:0}section label{flex:1;min-width:115px}footer{margin-top:16px;justify-content:flex-end}
-    .danger{color:var(--error-color,#b33124)}.alert{border-left:4px solid #d88c27}code{overflow-wrap:anywhere;user-select:all}
-    #status{margin-bottom:18px}#status:before{content:'●';color:#ca932f;margin-right:8px}#status.ok:before{color:#279974}
+    :host{display:block;height:100%;overflow:auto;background:#181624;color:#f7f4ff;font:15px/1.45 system-ui;color-scheme:dark;--line:#393549;font-variant-numeric:tabular-nums}
+    *{box-sizing:border-box}header,nav,footer,.line,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    header{padding:10px 18px;font-size:19px;border-bottom:1px solid var(--line);font-weight:650}header span{color:#ffabc5}
+    main{max-width:980px;margin:auto;padding:22px 20px 70px}
+    button,input,textarea,select{font:inherit;color:inherit;background:#262237;border:1px solid #49445f;border-radius:8px;padding:9px 12px;min-width:0;max-width:100%}
+    button,summary{cursor:pointer;font-weight:600}button:hover{background:#39324d}button:disabled{opacity:.5}
+    button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffabc5}
+    .primary{color:#251329;background:#ffabc5;border-color:transparent}.primary:hover{background:#ffd3df}
+    #menu,.tabs button{background:transparent;border:none}#menu{font-size:20px;padding:3px}
+    nav, .line{justify-content:space-between}.tabs{gap:0;justify-content:start;border-bottom:1px solid var(--line);margin:18px 0}
+    .tabs button{color:#c3bdd5;border-radius:0;padding:12px 14px;border-bottom:3px solid transparent}
+    .tabs button[aria-pressed=true]{color:#ffabc5;border-color:currentColor}
+    small,label{display:block;color:#c3bdd5;font-size:14px}small{font-weight:400}
+    section{margin:18px 0;gap:24px}strong{display:block;font-size:23px}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+    .stats strong{font-size:clamp(18px,3vw,26px)}.stats div:first-child strong{color:#ffabc5}
+    .entry{display:grid;width:100%;grid-template-columns:95px 1fr 1.25fr 1fr 1fr 18px;gap:8px;align-items:center;text-align:left;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:12px;font-weight:450;background:#211e31;overflow-wrap:anywhere}
+    .entry:nth-child(odd){background:#252236}.entry:hover{background:#353048}.entry.today{box-shadow:inset 4px 0 #ffabc5}
+    .entry small{grid-column:2/-1}.entry b{font-weight:600}.entry span:nth-child(2){color:#aaceff}
+    .entry i{font-style:normal;color:#b6b0cc}.entry .s1,.entry .s2{color:#88e6bd}.entry .s3,.entry .s4,.entry .s5,.danger{color:#ffabc5}
+    .entry .s0{color:#d9d3ea}.legend{background:#402537!important;font-size:13px;font-weight:600;color:#ffccdd}
+    .line,details{padding:15px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+    .line div{flex:1;min-width:140px}details{margin-top:24px}code{overflow-wrap:anywhere;user-select:all}
+    dialog{margin:auto;color:inherit;background:#201d30;border-radius:16px;border:1px solid var(--line);width:min(490px,96vw);max-height:94dvh;padding:20px;overflow:auto}dialog::backdrop{background:#0e0b19bb}
+    h2{margin:0 0 14px;font-size:21px}p{overflow-wrap:anywhere}label{margin:10px 0}
+    input,textarea,select{display:block;width:100%;color:#fff;font-size:16px}input[type=month]{width:auto}
+    form section{padding:0;margin:0;gap:10px}section label{flex:1;min-width:120px}footer{margin-top:16px;justify-content:flex-end}
+    #status{margin-left:auto;font-size:12px}#status.ok{color:#88e6bd}.alert{border-left:3px solid #ffabc5;padding:12px;margin:12px 0}
+    @media(max-width:640px){main{padding:14px 10px 60px}.tabs button{padding:12px 8px;font-size:14px}.stats{grid-template-columns:1fr 1fr;padding-left:8px}.entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4),.entry span:nth-child(5){font-size:12px;color:#bdb6d2}.entry span:nth-child(6){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}header{gap:8px;padding:10px}#status{max-width:45%;text-align:right}nav{gap:6px}nav button,nav input{padding:9px 6px;font-size:14px}nav input{max-width:55%}}
     </style>
-    <header><button id="menu" aria-label="Menu">☰</button>Presenze pulizie</header>
-    <main><small id="status">Apertura registro…</small><nav><input id="month" type="month" aria-label="Mese" required><button class="primary" id="add" disabled>＋ Nuova presenza</button></nav>
+    <header><button id="menu" aria-label="Menu">☰</button><span>Cherry 🍒</span><small id="status">Apertura registro…</small></header>
+    <main><nav><input id="month" type="month" aria-label="Mese" required><button class="primary" id="add" disabled>＋ Giornata</button></nav>
+    <nav class="tabs"><button>Calendario</button><button>Settimane</button><button>Riepilogo</button></nav>
     <p id="error" class="danger" role="alert"></p><div id="list"></div>
     <details hidden><summary>Sincronizzazione NetBird</summary><p id="info"></p><small>La tua chiave pubblica</small><code id="key"></code>
     <label>Chiave pubblica dell’altro nodo<input id="peer" maxlength="64" autocomplete="off"></label>
     <small>Confrontate le chiavi prima di abbinarvi. Si condivide l’intero registro, comprese le revisioni precedenti.</small>
     <footer><button id="off">Scollega</button><button id="pair" class="primary">Abbina</button></footer></details></main>
     <dialog><form><h2></h2><label>Data<input name="day" type="date" required></label>
-    <section><label>Ingresso<input type="time" name="start" required></label><label>Uscita<input type="time" name="end" required></label></section>
-    <label>Tariffa oraria (€)<input type="number" step="0.01" min="0" max="9999.99" name="rate" required></label>
-    <label>Note<textarea name="note" maxlength="300"></textarea></label>
-    <label><input type="checkbox" name="paid"> Pagato</label><p class="danger" role="alert"></p>
+    <section><label>Sede<input name="site" maxlength="60" list="sites"><datalist id="sites"></datalist></label><label>Stato<select name="status">${states.map((x) => "<option>" + x + "</option>").join("")}</select></label></section>
+    <section><label>Entrata<input name="start" type="time"></label><label>Uscita<input name="end" type="time"></label></section>
+    <label>Ore previste<input name="planned" type="number" step="any" min="0" max="24" required></label>
+    <label>Festività<input name="holiday" maxlength="100"></label>
+    <label>Note<textarea name="note" maxlength="300"></textarea></label><p class="danger" role="alert"></p>
     <footer><button type="button" class="danger" id="delete">Elimina</button><button type="button" id="cancel">Annulla</button><button class="primary">Salva</button></footer></form></dialog>`;
     this.q = (s) => this.shadowRoot.querySelector(s);
     const q = this.q;
@@ -83,7 +118,9 @@ class Register extends HTMLElement {
       );
     q("#month").value = this.month;
     q("#month").onchange = (e) => {
-      this.month = e.target.value || this.month;
+      this.month = /^[0-9]{4}-(0[1-9]|1[012])$/.test(e.target.value)
+        ? e.target.value
+        : this.month;
       e.target.value = this.month;
       this.draw();
     };
@@ -92,14 +129,35 @@ class Register extends HTMLElement {
     q("#delete").onclick = () => {
       if (confirm("Eliminare questa presenza?")) this.save(null);
     };
+    this.tab = 0;
+    this.shadowRoot.querySelectorAll(".tabs button").forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          this.tab = i;
+          this.draw();
+        }),
+    );
+    const f = q("form").elements;
+    f.status.onchange = () => {
+      const rest = ["Riposo", "Festività"].includes(f.status.value);
+      for (const field of [f.start, f.end, f.site]) field.required = !rest;
+      for (const field of [f.start, f.end, f.planned]) field.disabled = rest;
+      if (!rest) {
+        f.start.value ||= "14:00";
+        f.end.value ||= "17:00";
+        if (!Number(f.planned.value)) f.planned.value = "3";
+      }
+    };
     q("form").onsubmit = (e) => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(e.target));
-      v.rate = Math.round(Number(v.rate) * 100);
-      v.paid = !!v.paid;
-      if (v.start >= v.end) {
-        q("form p").textContent =
-          "L’uscita deve essere successiva all’ingresso nello stesso giorno.";
+      v.site = v.site.trim();
+      v.planned = Math.round(Number(v.planned || 0) * 60);
+      if (f.start.disabled) {
+        v.start = v.end = "";
+        v.site = "";
+      } else if (v.start >= v.end || !v.site) {
+        q("form p").textContent = "Verifica sede e orari di entrata e uscita.";
         return;
       }
       this.save(v);
@@ -167,7 +225,7 @@ class Register extends HTMLElement {
         ? (data.error ? data.error + " · " : "") +
           "Ultimo scambio confermato: " +
           last
-        : "Solo locale · Nessun nodo abbinato";
+        : "Solo locale";
       q("#status").className =
         data.peer && !data.error && Date.now() - data.last * 1000 < 90000
           ? "ok"
@@ -186,14 +244,27 @@ class Register extends HTMLElement {
       f = q("form");
     f.reset();
     q("form p").textContent = "";
-    q("h2").textContent = row ? "Modifica presenza" : "Nuova presenza";
+    q("h2").textContent = row ? "Modifica giornata" : "Nuova giornata";
     const v = value || {
       day: today().startsWith(this.month) ? today() : this.month + "-01",
+      status: "Prevista",
+      start: "14:00",
+      end: "17:00",
+      planned: 180,
     };
-    for (const k of ["day", "start", "end", "note"])
+    for (const k of [
+      "day",
+      "site",
+      "status",
+      "start",
+      "end",
+      "holiday",
+      "note",
+    ])
       f.elements[k].value = v[k] || "";
-    f.elements.rate.value = value ? v.rate / 100 : "";
-    f.elements.paid.checked = !!v.paid;
+    f.elements.day.readOnly = !!row;
+    f.elements.planned.value = v.planned / 60;
+    f.elements.status.onchange();
     q("#delete").hidden = !row;
     q("dialog").showModal();
   }
@@ -210,26 +281,34 @@ class Register extends HTMLElement {
   }
   draw() {
     if (!this.data) return;
+    this.shadowRoot
+      .querySelectorAll(".tabs button")
+      .forEach((b, i) => b.setAttribute("aria-pressed", i === this.tab));
     const list = this.q("#list"),
-      all = Object.entries(this.data.rows),
-      rows = all.filter(
-        ([, a]) => a.length === 1 && a[0].value.day.startsWith(this.month),
-      );
-    rows.sort((a, b) => {
-      const key = (x) => x[1][0].value.day + x[1][0].value.start;
-      return key(b).localeCompare(key(a));
-    });
-    const sum = (fn) => rows.reduce((t, [, a]) => t + fn(a[0].value), 0);
-    list.innerHTML = `<section><div><small>Ore lavorate</small><strong>${hours(sum(duration))}</strong></div><div><small>Totale</small><strong>${euro(sum(cost))}</strong></div><div><small>Da saldare</small><strong>${euro(sum((v) => (v.paid ? 0 : cost(v))))}</strong></div></section>`;
+      all = Object.entries(this.data.rows);
+    const rows = all
+      .filter(([, a]) => a.length === 1)
+      .map(([id, a]) => ({ ...a[0].value, id }))
+      .sort((a, b) => a.day.localeCompare(b.day));
+    const sites = [...new Set(rows.map((v) => v.site).filter(Boolean))].sort();
+    this.q("#sites").innerHTML = sites
+      .map((s) => '<option value="' + esc(s) + '"></option>')
+      .join("");
+    const year = this.month.slice(0, 4),
+      month = rows.filter((v) => v.day.startsWith(this.month)),
+      annual = rows.filter((v) => v.day.startsWith(year));
+    const scope = this.tab === 2 ? annual : month,
+      t = totals(scope);
+    list.innerHTML = "";
     for (const [id, a] of all.filter(([, a]) => a.length > 1)) {
       const box = document.createElement("article");
       box.className = "alert";
-      box.innerHTML =
-        "<b>Modifiche in conflitto</b><p>Seleziona la versione da mantenere. La presenza è esclusa dai totali fino alla scelta.</p>";
+      box.innerHTML = "<b>Conflitto · giornata esclusa dai totali</b>";
       for (const x of a) {
         const line = document.createElement("div");
         line.className = "line";
-        line.innerHTML = `<div>${x.local ? "Qui" : "Altro nodo"} · ${summary(x.value)}</div><button>Mantieni</button>`;
+        line.innerHTML =
+          "<div>" + summary(x.value) + "</div><button>Mantieni</button>";
         line.querySelector("button").onclick = () => {
           if (confirm("Confermare questa versione?")) {
             this.entry = { row: id, parents: a.map((y) => y.id) };
@@ -240,19 +319,119 @@ class Register extends HTMLElement {
       }
       list.append(box);
     }
-    const box = document.createElement("article");
-    box.innerHTML = rows.length
-      ? "<b>Presenze del mese · " + rows.length + "</b>"
-      : "Nessuna presenza registrata per questo mese.";
-    for (const [id, a] of rows) {
-      const v = a[0].value,
-        line = document.createElement("div");
-      line.className = "line";
-      line.innerHTML = `<div><b>${esc(day(v.day))}</b><small>${esc(v.start)} – ${esc(v.end)} · ${hours(duration(v))}</small><small>${esc(v.note)}</small></div><div>${euro(cost(v))}<small>${v.paid ? "Pagato" : "Da saldare"}</small></div><button>Modifica</button>`;
-      line.querySelector("button").onclick = () => this.edit(id, a);
-      box.append(line);
+    const block = document.createElement("div");
+    list.append(block);
+    const stats = [
+      ["Ore lavorate", hours(t.worked)],
+      ["Ore previste", hours(t.planned)],
+      ["Ferie", t.leave + " gg"],
+      ["Assenze", t.absent + " gg"],
+    ];
+    const split = (a) =>
+      sites
+        .map(
+          (s) =>
+            esc(s) +
+            " · " +
+            hours(totals(a.filter((v) => v.site === s)).worked),
+        )
+        .join(" &nbsp; / &nbsp; ");
+    block.innerHTML =
+      (this.tab === 2 ? "<h2>Anno " + esc(year) + "</h2>" : "") +
+      '<div class="stats">' +
+      stats
+        .map(
+          ([label, value]) =>
+            "<div><small>" +
+            label +
+            "</small><strong>" +
+            value +
+            "</strong></div>",
+        )
+        .join("") +
+      "</div><p>" +
+      split(scope) +
+      "</p>";
+    if (!this.tab) {
+      if (!month.length) {
+        block.insertAdjacentHTML(
+          "beforeend",
+          "<p>Nessuna giornata registrata per il mese.</p>",
+        );
+        return;
+      }
+      block.insertAdjacentHTML(
+        "beforeend",
+        '<div class="entry legend"><b>Giorno</b><span>Sede</span><i>Stato</i><span>Orario</span><span>Ore effettive</span></div>',
+      );
+      for (const v of month) {
+        const el = document.createElement("button");
+        el.className = "entry" + (v.day === today() ? " today" : "");
+        const note = [v.holiday, v.note].filter(Boolean).map(esc).join(" · ");
+        el.innerHTML =
+          "<b>" +
+          ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"][weekday(v.day)] +
+          " " +
+          esc(v.day.slice(-2)) +
+          "</b><span>" +
+          esc(v.site || "—") +
+          '</span><i class="s' +
+          states.indexOf(v.status) +
+          '">' +
+          esc(v.status) +
+          "</i><span>" +
+          (v.start ? esc(v.start + "–" + v.end) : "—") +
+          "</span><span>" +
+          hours(worked(v)) +
+          "</span><span>›</span>" +
+          (note ? "<small>" + note + "</small>" : "");
+        el.onclick = () => this.edit(v.id, this.data.rows[v.id]);
+        block.append(el);
+      }
+    } else {
+      const period = (name, a) => {
+        const x = totals(a);
+        block.insertAdjacentHTML(
+          "beforeend",
+          '<div class="line"><div><b>' +
+            esc(name) +
+            "</b><small>" +
+            split(a) +
+            "</small></div><div>" +
+            hours(x.worked) +
+            " su " +
+            hours(x.planned) +
+            " previste<small>Ferie " +
+            x.leave +
+            " gg · Assenze " +
+            x.absent +
+            " gg</small></div></div>",
+        );
+      };
+      if (this.tab === 1) {
+        block.insertAdjacentHTML(
+          "beforeend",
+          "<small>Totali mensili in alto. Ogni settimana comprende anche i giorni registrati nei mesi vicini.</small>",
+        );
+        const d = this.month + "-01";
+        for (
+          let start = shift(d, -((weekday(d) + 6) % 7));
+          start.slice(0, 7) <= this.month;
+          start = shift(start, 7)
+        ) {
+          const end = shift(start, 6);
+          period(
+            dateLabel(start) + " – " + dateLabel(end),
+            rows.filter((v) => v.day >= start && v.day <= end),
+          );
+        }
+      } else
+        for (let i = 1; i <= 12; i++)
+          period(
+            new Date(2020, i - 1, 1).toLocaleString("it-IT", { month: "long" }),
+            annual.filter((v) => Number(v.day.slice(5, 7)) === i),
+          );
     }
-    list.append(box);
   }
 }
 if (!customElements.get("presenze-pulizie"))

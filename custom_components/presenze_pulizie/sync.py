@@ -62,7 +62,7 @@ class Sync:
                 return
             if not self.runner:
                 app = web.Application(client_max_size=LIMIT)
-                app.router.add_post("/v1/register", self.receive)
+                app.router.add_post("/v2/register", self.receive)
                 runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
                 await runner.setup()
                 try:
@@ -80,7 +80,7 @@ class Sync:
                         if not key:
                             return
                         body = await self.run(self.db.pack, "request", nonce, full)
-                    url = f"http://{self.peer}:{PORT}/v1/register"
+                    url = f"http://{self.peer}:{PORT}/v2/register"
                     async with self.session.post(
                         url,
                         data=body,

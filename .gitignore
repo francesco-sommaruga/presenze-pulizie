@@ -15,3 +15,6 @@ configuration.yaml
 .ruff_cache/
 verify.py
 LEGGIMI.md
+
+import.json
+registro.json

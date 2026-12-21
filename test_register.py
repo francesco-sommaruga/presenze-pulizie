@@ -29,17 +29,20 @@ async def test(root):
                 day="2026-12-10",
                 start="09:15",
                 end="11:00",
-                rate=1250,
-                paid=False,
+                planned=180,
+                site="A",
+                holiday="",
+                status="Prevista",
                 note="A",
             )
-            a.write("", [], v)
+            assert a.seed([v]) == 1 and a.seed([v]) == 0
+            assert b.seed([v]) == 1 and a.version() == b.version()
             await y.poll()
             assert b.version() == a.version() and y.last
             k = next(iter(a.rows()))
             parents = [a.rows()[k][0]["id"]]
             await y.close()
-            a.write(k, parents, dict(v, paid=True))
+            a.write(k, parents, dict(v, status="Presente"))
             b.write(k, parents, None)
             await x.poll()
             assert x.error

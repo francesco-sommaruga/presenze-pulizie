@@ -47,6 +47,7 @@ async def async_setup(hass, config):
         {
             vol.Required("type"): DOMAIN + "/registro",
             vol.Optional("save"): dict,
+            vol.Optional("seed"): list,
             vol.Optional("pair"): str,
         }
     )
@@ -55,7 +56,10 @@ async def async_setup(hass, config):
     async def command(hass, connection, msg):
         try:
             async with sync.lock:
-                if "pair" in msg:
+                added = 0
+                if "seed" in msg:
+                    added = await run(db.seed, msg["seed"])
+                elif "pair" in msg:
                     await run(db.pair, msg["pair"].strip())
                     sync.last = 0
                     sync.error = ""
@@ -63,6 +67,7 @@ async def async_setup(hass, config):
                     s = msg["save"]
                     await run(db.write, s["row"], s["parents"], s["value"])
                 result = dict(
+                    added=added,
                     rows=await run(db.rows),
                     public=db.public,
                     peer=db.peer,
@@ -70,7 +75,7 @@ async def async_setup(hass, config):
                     error=sync.error,
                     ip=peer,
                 )
-            if "save" in msg or "pair" in msg:
+            if "save" in msg or "pair" in msg or "seed" in msg:
                 hass.async_create_task(sync.poll())
             connection.send_result(msg["id"], result)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -89,9 +94,9 @@ async def async_setup(hass, config):
         hass,
         "presenze-pulizie",
         "presenze-pulizie",
-        sidebar_title="Presenze pulizie",
-        sidebar_icon="mdi:broom",
-        module_url=url + "?v=1",
+        sidebar_title="Cherry · Presenze",
+        sidebar_icon="mdi:fruit-cherries",
+        module_url=url + "?v=2",
         require_admin=True,
     )
 

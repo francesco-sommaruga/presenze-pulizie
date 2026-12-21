@@ -23,22 +23,44 @@ def check(ok):
         raise ValueError("Dati non validi")
 
 
+def day_id(day):
+    return uuid.uuid5(uuid.NAMESPACE_URL, "presenze-pulizie/day/" + day).hex
+
+
 def validate(v):
     if v is None:
         return
     check(
         isinstance(v, dict)
-        and set(v) == {"day", "start", "end", "rate", "paid", "note"}
+        and set(v)
+        == {"day", "site", "status", "start", "end", "planned", "holiday", "note"}
     )
     check(date.fromisoformat(v["day"]).isoformat() == v["day"])
+    for k, n in (("site", 60), ("holiday", 100), ("note", 300)):
+        check(isinstance(v[k], str) and len(v[k]) <= n)
+    check(
+        v["status"]
+        in (
+            "Prevista",
+            "Presente",
+            "Permesso",
+            "Ferie",
+            "Assente",
+            "Festività",
+            "Riposo",
+        )
+    )
+    check(type(v["planned"]) is int and 0 <= v["planned"] <= 1440)
+    if v["status"] in ("Festività", "Riposo"):
+        check(v["planned"] == 0 and v["start"] == v["end"] == "")
+        return
+    check(v["site"].strip())
     for k in ("start", "end"):
         check(
-            time.fromisoformat(v[k]).isoformat(timespec="minutes") == v[k]
-            and len(v[k]) == 5
+            len(v[k]) == 5
+            and time.fromisoformat(v[k]).isoformat(timespec="minutes") == v[k]
         )
-    check(v["start"] < v["end"] and isinstance(v["paid"], bool))
-    check(type(v["rate"]) is int and 0 <= v["rate"] <= 999999)
-    check(isinstance(v["note"], str) and len(v["note"]) <= 300)
+    check(v["start"] < v["end"])
 
 
 def encode(obj):
@@ -65,6 +87,11 @@ class Ledger:
                 "SELECT secret,peer FROM keys WHERE id=1"
             ).fetchone()
             self.events = dict(db.execute("SELECT id,body FROM events"))
+        for body in self.events.values():
+            if "rate" in (json.loads(body)["value"] or {}):
+                raise ValueError(
+                    "Registro 1.x rilevato. Conservare il database e migrare prima di avviare Cherry."
+                )
         self.key = X25519PrivateKey.from_private_bytes(secret)
         self.public = self.key.public_key().public_bytes_raw().hex()
         self.cipher = self.derive(self.peer)
@@ -87,7 +114,7 @@ class Ledger:
             db.execute("UPDATE keys SET peer=? WHERE id=1", (peer,))
         self.peer, self.cipher = peer, cipher
 
-    def rows(self):
+    def rows(self, include_deleted=False):
         heads = {}
         events = {i: json.loads(s) for i, s in self.events.items()}
         removed = {p for e in events.values() for p in e["parents"]}
@@ -97,7 +124,9 @@ class Ledger:
                     {"id": i, "value": e["value"], "local": e["author"] == self.public}
                 )
         return {
-            k: v for k, v in heads.items() if len(v) > 1 or v[0]["value"] is not None
+            k: v
+            for k, v in heads.items()
+            if include_deleted or len(v) > 1 or v[0]["value"] is not None
         }
 
     def write(self, row, parents, value):
@@ -109,9 +138,30 @@ class Ledger:
                 )
         else:
             check(not parents and value is not None)
-            row = uuid.uuid4().hex
+            validate(value)
+            row = day_id(value["day"])
+            existing = self.rows(True).get(row, [])
+            if existing and (len(existing) > 1 or existing[0]["value"] is not None):
+                raise ValueError("Giornata già registrata. Aprila dal calendario.")
+            parents = [e["id"] for e in existing]
         event = dict(row=row, parents=parents, value=value, author=self.public)
         self.merge([event])
+
+    def seed(self, values):
+        check(isinstance(values, list) and 0 < len(values) <= 1500)
+        existing = self.rows(True)
+        batch = {}
+        for value in values:
+            validate(value)
+            row = day_id(value["day"])
+            check(row not in batch)
+            if row in existing:
+                continue
+            batch[row] = dict(
+                row=row, parents=[], value=value, author=digest("import-v2")
+            )
+        self.merge(list(batch.values()))
+        return len(batch)
 
     def merge(self, items):
         check(isinstance(items, list))
@@ -124,6 +174,8 @@ class Ledger:
             check(isinstance(e["author"], str) and len(e["author"]) == 64)
             check(isinstance(e["parents"], list) and len(e["parents"]) <= 32)
             validate(e["value"])
+            if e["value"] is not None:
+                check(e["row"] == day_id(e["value"]["day"]))
             s = encode(e)
             i = digest(s)
             if i not in self.events:
