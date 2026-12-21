@@ -1,0 +1,18 @@
+{
+  "domain": "presenze_pulizie",
+  "name": "Presenze pulizie",
+  "version": "1.1.0",
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api",
+    "panel_custom"
+  ],
+  "codeowners": [
+    "@francesco-sommaruga"
+  ],
+  "iot_class": "local_polling",
+  "requirements": [],
+  "documentation": "https://github.com/francesco-sommaruga/presenze-pulizie",
+  "issue_tracker": "https://github.com/francesco-sommaruga/presenze-pulizie/issues"
+}

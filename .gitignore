@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db*
+*.zip
+*.xlsx
+*.csv
+.env*
+*.pem
+*.key
+secrets.yaml
+configuration.yaml
+.storage/
+.ruff_cache/
+verify.py
+LEGGIMI.md
