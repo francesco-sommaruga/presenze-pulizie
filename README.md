@@ -2,7 +2,13 @@
 
 Registro giornaliero per due case in Home Assistant. Ogni nodo conserva una copia SQLite locale e può lavorare anche quando l’altro è spento. Il pannello è riservato agli amministratori. La versione 2 gestisce esclusivamente le presenze.
 
-## Installazione
+## Installazione da Marketplace
+
+In Home Assistant con Marketplace aggiungi come repository personalizzato di tipo **Integrazione** il link `https://github.com/francesco-sommaruga/presenze-pulizie`. Se richiesto, collega GitHub. Installa la versione stabile. Sui sistemi precedenti compatibili con HACS puoi usare lo stesso repository personalizzato.
+
+Alla prima installazione configura anche il blocco YAML indicato sotto. Se stai passando dall’installazione manuale, fai un backup e mantieni configurazione e database locali. Per gli aggiornamenti usa l’entità di aggiornamento creata da Marketplace e riavvia Core dopo l’installazione. Ogni nodo decide separatamente se automatizzare questo passaggio.
+
+## Installazione manuale
 
 1. Fai un backup. Scarica lo ZIP dalla [release](https://github.com/francesco-sommaruga/presenze-pulizie/releases/latest) e copia la cartella `custom_components/presenze_pulizie` in `/config/custom_components/presenze_pulizie` su ciascun nodo.
 2. In `/config/configuration.yaml` configura gli indirizzi NetBird reali delle interfacce visibili da Core. Inverti i valori sul secondo nodo.
