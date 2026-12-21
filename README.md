@@ -11,9 +11,43 @@ Registro giornaliero per due case in Home Assistant. Ogni nodo conserva una copi
 presenze_pulizie:
   ip_locale: "100.64.0.10"
   ip_remoto: "100.64.0.11"
+  pannello: true
 ```
 
 3. Controlla la configurazione in **Strumenti per sviluppatori → YAML**, riavvia Core e ricarica l’interfaccia. Apri **Cherry · Presenze**. Il pannello funziona anche senza abbinamento.
+
+## Usare soltanto Lovelace
+
+Per nascondere la voce **Cherry · Presenze** imposta `pannello: false` nel blocco precedente sul singolo nodo, controlla la configurazione e riavvia Core. Il valore predefinito è `true`. Il database, la sincronizzazione e le schede funzionano in entrambe le modalità. Solo gli amministratori locali possono accedere al registro.
+
+Nella dashboard personale seleziona **Modifica dashboard → Aggiungi scheda** e cerca **Cherry**, oppure scegli una scheda manuale e incolla il blocco seguente.
+
+```yaml
+type: custom:cherry-calendar
+title: Turni
+view: month
+only_shifts: false
+```
+
+| Tipo | Funzione |
+| --- | --- |
+| `custom:cherry-calendar` | Griglia mensile, elenco, modifica, esportazione CSV e abbinamento |
+| `custom:cherry-today` | Visualizza o modifica la giornata corrente |
+| `custom:cherry-week` | Riepiloghi settimanali del mese, inclusi i giorni a cavallo dei mesi |
+| `custom:cherry-summary` | Totali annuali e mensili per sede |
+| `custom:cherry-sync` | Abbinamento NetBird e stato della sincronizzazione |
+
+Usa `title` per il titolo di ogni scheda. Sul calendario scegli `view: list` per partire dall’elenco oppure `view: month` per la griglia. Con `only_shifts: true` i giorni senza turno sono attenuati nella griglia e nascosti nell’elenco. I totali restano completi. Il CSV contiene tutte le giornate senza conflitti. Le personalizzazioni delle schede sono locali alla dashboard.
+
+Il file [famiglia-cherry.yaml](examples/famiglia-cherry.yaml) è un esempio per una **nuova dashboard vuota**. Se vuoi mantenere le viste esistenti, aggiungi le schede singolarmente. Le risorse vengono caricate dall’integrazione. Dopo l’aggiornamento ricarica completamente la pagina o riapri la app.
+
+### Compatibilità con il calendario indipendente
+
+È supportato anche `custom:cherry-calendario` come alias. Usa solo il componente di questa release. Se avevi registrato `/local/cherry.js`, rimuovi quella risorsa per evitare due definizioni dello stesso elemento. Non occorrono helper `input_text`. Le eventuali modifiche salvate in tali helper non vengono importate automaticamente. Conserva una copia dei dati prima del passaggio.
+
+### Aggiornamento dalla versione 2.0
+
+Sostituisci i file del componente, verifica la configurazione e riavvia Core. La configurazione e i dati esistenti restano compatibili. Il pannello è attivo fino a quando scegli di nasconderlo. Le nuove schede sono disponibili sul nodo aggiornato.
 
 ### Aggiornamento dalla versione 1
 

@@ -2,7 +2,7 @@ from ipaddress import IPv4Address, IPv4Network
 from datetime import timedelta
 from pathlib import Path
 import voluptuous as vol
-from homeassistant.components import panel_custom, websocket_api as ws
+from homeassistant.components import frontend, panel_custom, websocket_api as ws
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -26,6 +26,7 @@ def private_ip(value):
 CONFIG_SCHEMA = vol.Schema(
     {
         vol.Required(DOMAIN): {
+            vol.Optional("pannello", default=True): bool,
             vol.Required("ip_locale"): vol.All(str, private_ip),
             vol.Required("ip_remoto"): vol.All(str, private_ip),
         }
@@ -90,15 +91,18 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(url, str(Path(__file__).with_name("panel.js")), False)]
     )
-    await panel_custom.async_register_panel(
-        hass,
-        "presenze-pulizie",
-        "presenze-pulizie",
-        sidebar_title="Cherry · Presenze",
-        sidebar_icon="mdi:fruit-cherries",
-        module_url=url + "?v=2",
-        require_admin=True,
-    )
+    module = url + "?v=2.1.0"
+    frontend.add_extra_js_url(hass, module)
+    if config[DOMAIN].get("pannello", True):
+        await panel_custom.async_register_panel(
+            hass,
+            "presenze-pulizie",
+            "presenze-pulizie",
+            sidebar_title="Cherry · Presenze",
+            sidebar_icon="mdi:fruit-cherries",
+            module_url=module,
+            require_admin=True,
+        )
 
     async def tick(now):
         await sync.poll()

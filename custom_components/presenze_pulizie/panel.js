@@ -59,6 +59,19 @@ const totals = (a) => {
     leave: sum((v) => +(v.status === "Ferie")),
   };
 };
+// Group reads by HA connection so a dashboard full of cards shares one request.
+const sources = new WeakMap();
+function request(h, extra) {
+  const key = h.connection || h;
+  const mutation = Object.keys(extra).length > 0;
+  const previous = sources.get(key);
+  if (!mutation && previous && performance.now() - previous.at < 3000)
+    return previous.promise;
+  const promise = h.callWS({ type: "presenze_pulizie/registro", ...extra });
+  if (!mutation) sources.set(key, { promise, at: performance.now() });
+  else sources.delete(key);
+  return promise;
+}
 class Register extends HTMLElement {
   constructor() {
     super();
@@ -94,12 +107,71 @@ class Register extends HTMLElement {
     form section{padding:0;margin:0;gap:10px}section label{flex:1;min-width:120px}footer{margin-top:16px;justify-content:flex-end}
     #status{margin-left:auto;font-size:12px}#status.ok{color:#88e6bd}.alert{border-left:3px solid #ffabc5;padding:12px;margin:12px 0}
     @media(max-width:640px){main{padding:14px 10px 60px}.tabs button{padding:12px 8px;font-size:14px}.stats{grid-template-columns:1fr 1fr;padding-left:8px}.entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4),.entry span:nth-child(5){font-size:12px;color:#bdb6d2}.entry span:nth-child(6){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}header{gap:8px;padding:10px}#status{max-width:45%;text-align:right}nav{gap:6px}nav button,nav input{padding:9px 6px;font-size:14px}nav input{max-width:55%}}
+    :host{container-type:inline-size}
+    [hidden]{display:none!important}
+    :host([card]){height:auto;overflow:visible;border-radius:var(--ha-card-border-radius,16px)}
+    :host([card]) main{padding:14px}
+    :host([card]) header{font-size:16px;padding:12px 14px}
+    :host([card]) #menu,:host([card]) .tabs{display:none}
+    .bar,.modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .modes{margin:8px 0 15px}
+    .bar button,.modes button{min-height:40px;padding:7px 11px;font-size:14px}
+    #prev,#next{font-size:21px;padding:2px 12px}
+    #month{width:166px;max-width:100%;padding:7px}
+    .modes [aria-pressed=true]{color:#ffcbde;background:#47283d;border-color:#94516b}
+    #only{margin-left:auto}
+    .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+    .cal>small{font-size:12px;padding:4px 0}
+    .cell{padding:8px;display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:4px;line-height:1.28;min-height:92px;border:1px solid transparent;background:#262237;color:#f4efff;position:relative}
+    .cell b{font-size:16px}.cell span,.cell small{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit}
+    .cell small{font-weight:400;font-size:12px}.cell .time{margin-top:auto}
+    .cell.blue{background:#183c50;color:#a6eaff}.cell.gold{background:#51351f;color:#ffdca5}
+    .cell.leave{background:#43253a;color:#ffc2dc}.cell.rest,.cell.empty{background:#211e2c;color:#b9b2ca}
+    .cell.empty{background:transparent;border:1px dashed #40394e}
+    .cell[aria-current=date]{outline:2px solid #fff4f8;outline-offset:-2px}
+    .cell:hover{border-color:currentColor}.cell.done b:after{content:" ✓";color:#92efcb}
+    .cell.muted{opacity:.42}.cell.muted:hover,.cell.muted:focus{opacity:1}
+    .key{margin-top:12px;font-size:12px;color:#cfc7dd}
+    .daytile{display:block;width:100%;text-align:left;padding:14px;overflow-wrap:anywhere}
+    .daytile strong{color:#ffcbde}
+    #error:empty{margin:0}#list{overflow-wrap:anywhere}
+    @container(max-width:640px){
+      .cal{gap:3px}.cell{min-height:68px;padding:6px 1px;text-align:center;gap:3px;border-radius:6px}
+      .cell b{font-size:14px}.cell span{font-size:clamp(9px,2.7cqw,12px)}.cell small{font-size:10px}
+      .cell .time{display:none}.cell .short{display:block}.cell .long{display:none}
+      .stats{grid-template-columns:1fr 1fr}.bar{gap:4px}.bar button{padding:6px}
+      #month{width:150px;font-size:14px}#add{font-size:13px}
+      .entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4),.entry span:nth-child(5){font-size:12px;color:#bdb6d2}.entry span:nth-child(6){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}
+    }
+    @container(min-width:641px){.cell .short{display:none}}
+    @container(max-width:355px){.bar #add{display:none}.modes button{padding:5px 7px;font-size:13px}.cell b{font-size:12px}.cell small{font-size:9px}}
+    .picker{position:relative;margin:0;color:#ffe1ee;font-size:16px;font-weight:650;cursor:pointer}
+    .picker span{display:inline-block}.picker span:first-letter{text-transform:uppercase}
+    .picker #month{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;max-width:none}
+    .picker #month::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+    .picker:focus-within{outline:2px solid #ffc1dc}
+    .bar{justify-content:flex-start}.bar #now{margin-left:auto}
+    .bar .picker{min-width:145px;text-align:center}
+    .cell.muted span,.cell.muted small{visibility:hidden}
+    @container(max-width:640px){
+      .bar{justify-content:space-between}.bar #now{margin-left:0}
+      .bar .picker{min-width:0;font-size:15px}
+      .tabs{margin:8px 0}.tabs button{padding:9px 7px;font-size:14px}
+      .modes{margin:10px 0}.modes button{min-height:36px}
+      .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:0;margin:12px 0 0}
+      .stats small{font-size:11px}.stats strong{font-size:16px}
+      .stats+p{margin:8px 0;font-size:13px}
+      .cell{min-height:59px}.cal{gap:3px}
+      .stats div{display:flex;flex-direction:column;justify-content:space-between}
+    }
+    @container(max-width:355px){.bar #add{display:inline-block}.picker{font-size:13px!important}.stats{grid-template-columns:1fr 1fr}}
     </style>
     <header><button id="menu" aria-label="Menu">☰</button><span>Cherry 🍒</span><small id="status">Apertura registro…</small></header>
-    <main><nav><input id="month" type="month" aria-label="Mese" required><button class="primary" id="add" disabled>＋ Giornata</button></nav>
+    <main><nav class="bar"><button id="prev" aria-label="Mese precedente">‹</button><label class="picker"><span></span><input id="month" type="month" aria-label="Mese" required></label><button id="next" aria-label="Mese successivo">›</button><button id="now">Oggi</button><button class="primary" id="add" disabled>＋ Giornata</button></nav>
     <nav class="tabs"><button>Calendario</button><button>Settimane</button><button>Riepilogo</button></nav>
+    <div class="modes"><button id="grid">Mese</button><button id="agenda">Elenco</button><button id="only">Solo turni</button></div>
     <p id="error" class="danger" role="alert"></p><div id="list"></div>
-    <details hidden><summary>Sincronizzazione NetBird</summary><p id="info"></p><small>La tua chiave pubblica</small><code id="key"></code>
+    <footer id="tools"><button id="csv">Esporta CSV</button></footer><details hidden><summary>Sincronizzazione NetBird</summary><p id="info"></p><small>La tua chiave pubblica</small><code id="key"></code>
     <label>Chiave pubblica dell’altro nodo<input id="peer" maxlength="64" autocomplete="off"></label>
     <small>Confrontate le chiavi prima di abbinarvi. Si condivide l’intero registro, comprese le revisioni precedenti.</small>
     <footer><button id="off">Scollega</button><button id="pair" class="primary">Abbina</button></footer></details></main>
@@ -130,6 +202,28 @@ class Register extends HTMLElement {
       if (confirm("Eliminare questa presenza?")) this.save(null);
     };
     this.tab = 0;
+    this.grid = true;
+    this.only = false;
+    const go = (m) => {
+      q("#month").value = this.month = m;
+      this.draw();
+    };
+    q("#prev").onclick = () => go(shift(this.month + "-01", -1).slice(0, 7));
+    q("#next").onclick = () => go(shift(this.month + "-28", 4).slice(0, 7));
+    q("#now").onclick = () => go(today().slice(0, 7));
+    q("#grid").onclick = () => {
+      this.grid = true;
+      this.draw();
+    };
+    q("#agenda").onclick = () => {
+      this.grid = false;
+      this.draw();
+    };
+    q("#only").onclick = () => {
+      this.only = !this.only;
+      this.draw();
+    };
+    q("#csv").onclick = () => this.exportCSV();
     this.shadowRoot.querySelectorAll(".tabs button").forEach(
       (b, i) =>
         (b.onclick = () => {
@@ -187,10 +281,16 @@ class Register extends HTMLElement {
     this.h = h;
     if (this.isConnected && !this.timer) this.start();
   }
+  refresh = (event) => {
+    if (event.detail !== this && this.h && !this.busy && !this.q("dialog").open)
+      this.load();
+  };
   connectedCallback() {
+    window.addEventListener("cherry-updated", this.refresh);
     if (this.h && !this.timer) this.start();
   }
   disconnectedCallback() {
+    window.removeEventListener("cherry-updated", this.refresh);
     clearInterval(this.timer);
     this.timer = null;
   }
@@ -204,17 +304,25 @@ class Register extends HTMLElement {
     const q = this.q,
       seq = (this.seq = (this.seq || 0) + 1);
     try {
-      const data = await this.h.callWS({
-        type: "presenze_pulizie/registro",
-        ...extra,
-      });
+      const data = await request(this.h, extra);
+      if (Object.keys(extra).length) {
+        sources.delete(this.h.connection || this.h);
+        window.dispatchEvent(
+          new CustomEvent("cherry-updated", { detail: this }),
+        );
+      }
       if (seq !== this.seq) return;
       if (!this.data || this.data.peer !== data.peer)
         q("#peer").value = data.peer;
+      const redraw =
+        !this.data ||
+        this.renderDate !== today() ||
+        JSON.stringify(data.rows) !== JSON.stringify(this.data.rows);
       this.data = data;
       q("#error").textContent = "";
       q("#add").disabled = false;
-      q("details").hidden = false;
+      q("details").hidden =
+        !!this.kind && this.kind !== "calendar" && this.kind !== "sync";
       q("#key").textContent = data.public;
       q("#off").hidden = !data.peer;
       q("#info").textContent = "Nodo remoto " + data.ip + " · TCP 18764";
@@ -230,7 +338,7 @@ class Register extends HTMLElement {
         data.peer && !data.error && Date.now() - data.last * 1000 < 90000
           ? "ok"
           : "";
-      this.draw();
+      if (redraw) this.draw();
       return true;
     } catch (e) {
       q(q("dialog").open ? "form p" : "#error").textContent =
@@ -279,8 +387,131 @@ class Register extends HTMLElement {
     }
     this.busy = false;
   }
+  openDay(day, v) {
+    if (v) this.edit(v.id, this.data.rows[v.id]);
+    else {
+      this.edit("", []);
+      this.q("form").elements.day.value = day;
+    }
+  }
+  calendar(block, month, sites) {
+    const cal = document.createElement("div");
+    cal.className = "cal";
+    cal.innerHTML = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"]
+      .map((x) => "<small>" + x + "</small>")
+      .join("");
+    const start = this.month + "-01",
+      map = new Map(month.map((v) => [v.day, v]));
+    for (let d = start; d.slice(0, 7) === this.month; d = shift(d, 1)) {
+      const v = map.get(d),
+        el = document.createElement("button"),
+        i = states.indexOf(v?.status),
+        job = i >= 0 && i < 3;
+      el.className =
+        "cell " +
+        (!v
+          ? "empty"
+          : job
+            ? sites.indexOf(v.site) % 2
+              ? "blue"
+              : "gold"
+            : i === 6
+              ? "rest"
+              : "leave");
+      if (this.only && !job) el.classList.add("muted");
+      if (i === 1 || i === 2) el.classList.add("done");
+      if (d === start)
+        el.style.gridColumn = (((weekday(d) + 6) % 7) + 1).toString();
+      if (d === today()) el.setAttribute("aria-current", "date");
+      el.dataset.day = d;
+      const name = job ? v.site : v?.status || "＋",
+        label = v
+          ? [v.site, v.status, v.holiday, v.start, v.end, v.note]
+              .filter(Boolean)
+              .join(" · ")
+          : "Nuova giornata";
+      el.title = dateLabel(d) + " · " + label;
+      el.setAttribute("aria-label", el.title);
+      const short = ["Prev.", "Fatta", "Perm.", "", "", "", ""][i] || "";
+      el.innerHTML =
+        "<b>" +
+        Number(d.slice(-2)) +
+        "</b><span>" +
+        esc(name) +
+        '</span><small class="long">' +
+        esc(job ? v.status : v?.holiday || v?.site || "") +
+        '</small><small class="short">' +
+        esc(short) +
+        "</small>" +
+        (job
+          ? '<small class="time">' + esc(v.start + "–" + v.end) + "</small>"
+          : "");
+      el.onclick = () => this.openDay(d, v);
+      cal.append(el);
+    }
+    block.append(cal);
+    const key = document.createElement("p");
+    key.className = "key";
+    key.textContent =
+      "✓ Ore registrate · ＋ Aggiungi giornata" +
+      (this.only ? " · Giorni senza turno attenuati" : "");
+    block.append(key);
+  }
+  exportCSV() {
+    if (!this.exportRows) return;
+    const quote = (s) => {
+      let v = String(s);
+      if (/^[\s]*[=+@-]/.test(v)) v = "'" + v;
+      return '"' + v.replaceAll('"', '""') + '"';
+    };
+    const lines = this.exportRows.map((v) =>
+      [
+        v.day.split("-").reverse().join("/"),
+        v.site,
+        v.status,
+        v.start,
+        v.end,
+        v.planned / 60,
+        worked(v) / 60,
+        v.holiday,
+        v.note,
+      ]
+        .map(quote)
+        .join(";"),
+    );
+    const url = URL.createObjectURL(
+      new Blob(
+        [
+          "\ufeffData;Sede;Stato;Entrata;Uscita;Ore previste;Ore lavorate;Festività;Note\r\n" +
+            lines.join("\r\n"),
+        ],
+        { type: "text/csv;charset=utf-8" },
+      ),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Cherry-presenze.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
   draw() {
     if (!this.data) return;
+    this.renderDate = today();
+    const q = this.q;
+    q(".picker span").textContent = new Date(
+      this.month + "-01T12:00Z",
+    ).toLocaleDateString("it-IT", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    q(".bar").hidden = ["today", "sync"].includes(this.kind);
+    q("#add").hidden = !!this.tab || this.grid;
+    q(".modes").hidden = !!this.tab || ["today", "sync"].includes(this.kind);
+    q("#grid").setAttribute("aria-pressed", this.grid);
+    q("#agenda").setAttribute("aria-pressed", !this.grid);
+    q("#only").setAttribute("aria-pressed", this.only);
+    q("#tools").hidden = !!this.kind && this.kind !== "calendar";
     this.shadowRoot
       .querySelectorAll(".tabs button")
       .forEach((b, i) => b.setAttribute("aria-pressed", i === this.tab));
@@ -300,6 +531,11 @@ class Register extends HTMLElement {
     const scope = this.tab === 2 ? annual : month,
       t = totals(scope);
     list.innerHTML = "";
+    this.exportRows = rows;
+    if (this.kind === "sync") {
+      q("details").open = true;
+      return;
+    }
     for (const [id, a] of all.filter(([, a]) => a.length > 1)) {
       const box = document.createElement("article");
       box.className = "alert";
@@ -321,6 +557,28 @@ class Register extends HTMLElement {
     }
     const block = document.createElement("div");
     list.append(block);
+    if (this.kind === "today") {
+      const d = today(),
+        v = rows.find((v) => v.day === d);
+      const el = document.createElement("button");
+      el.className = "daytile";
+      el.innerHTML =
+        "<small>" +
+        dateLabel(d) +
+        "</small><strong>" +
+        esc(v?.site || v?.holiday || v?.status || "Aggiungi giornata") +
+        "</strong>" +
+        (v
+          ? esc(
+              [v.status, v.start && v.start + "–" + v.end, v.note]
+                .filter(Boolean)
+                .join(" · "),
+            )
+          : "");
+      el.onclick = () => this.openDay(d, v);
+      block.append(el);
+      return;
+    }
     const stats = [
       ["Ore lavorate", hours(t.worked)],
       ["Ore previste", hours(t.planned)],
@@ -353,7 +611,14 @@ class Register extends HTMLElement {
       split(scope) +
       "</p>";
     if (!this.tab) {
-      if (!month.length) {
+      if (this.grid) {
+        this.calendar(block, month, sites);
+        return;
+      }
+      const visible = month.filter(
+        (v) => !this.only || states.indexOf(v.status) < 3,
+      );
+      if (!visible.length) {
         block.insertAdjacentHTML(
           "beforeend",
           "<p>Nessuna giornata registrata per il mese.</p>",
@@ -364,7 +629,7 @@ class Register extends HTMLElement {
         "beforeend",
         '<div class="entry legend"><b>Giorno</b><span>Sede</span><i>Stato</i><span>Orario</span><span>Ore effettive</span></div>',
       );
-      for (const v of month) {
+      for (const v of visible) {
         const el = document.createElement("button");
         el.className = "entry" + (v.day === today() ? " today" : "");
         const note = [v.holiday, v.note].filter(Boolean).map(esc).join(" · ");
@@ -436,3 +701,76 @@ class Register extends HTMLElement {
 }
 if (!customElements.get("presenze-pulizie"))
   customElements.define("presenze-pulizie", Register);
+
+const cards = [
+  ["calendar", "Calendario", "Mese ed elenco modificabili", 0],
+  ["week", "Settimane", "Ore settimanali per sede", 1],
+  ["summary", "Riepilogo", "Totali annuali e mensili", 2],
+  ["today", "Oggi", "Visualizza o modifica la giornata", 0],
+  ["sync", "Sincronizzazione", "Abbina i due nodi NetBird", 0],
+  ["calendario", "Calendario", "Compatibilità con la dashboard YAML", 0],
+];
+window.customCards = window.customCards || [];
+for (const [suffix, label, description, tab] of cards) {
+  const name = "cherry-" + suffix;
+  if (customElements.get(name)) continue;
+  class CherryCard extends Register {
+    static getConfigForm() {
+      const schema = [
+        { name: "title", label: "Titolo", selector: { text: {} } },
+      ];
+      if (["calendar", "calendario"].includes(suffix))
+        schema.push(
+          {
+            name: "view",
+            label: "Vista iniziale",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { label: "Mese", value: "month" },
+                  { label: "Elenco", value: "list" },
+                ],
+              },
+            },
+          },
+          {
+            name: "only_shifts",
+            label: "Solo turni",
+            selector: { boolean: {} },
+          },
+        );
+      return { schema };
+    }
+    static getStubConfig() {
+      return { title: label };
+    }
+    setConfig(config) {
+      this.kind = suffix === "calendario" ? "calendar" : suffix;
+      this.setAttribute("card", "");
+      this.tab = tab;
+      this.grid = config.view !== "list";
+      this.only = config.only_shifts === true;
+      this.q("header span").textContent = config.title ?? label;
+      if (this.data)
+        this.q("details").hidden = !["sync", "calendar"].includes(this.kind);
+      this.draw();
+    }
+    getCardSize() {
+      return (
+        { calendar: 12, week: 8, summary: 15, today: 3, sync: 6 }[this.kind] ||
+        6
+      );
+    }
+    getGridOptions() {
+      return { columns: 12, rows: "auto", min_columns: 6 };
+    }
+  }
+  customElements.define(name, CherryCard);
+  if (suffix !== "calendario")
+    window.customCards.push({
+      type: name,
+      name: "Cherry · " + label,
+      description,
+    });
+}

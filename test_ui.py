@@ -40,6 +40,7 @@ with sync_playwright() as pw:
         assert "759 h" in page.locator("#list").inner_text()
         page.get_by_text("Calendario", exact=True).click()
     month("2028-04")
+    page.locator("#agenda").click()
     page.locator("#add").click()
     for k, v in [
         ("site", "Sede A"),
@@ -64,4 +65,55 @@ with sync_playwright() as pw:
     page.get_by_text("Elimina", exact=True).click()
     assert "Nessuna giornata" in page.locator("#list").inner_text()
     print("OK mobile, calendar, permissions, leave, delete")
+    page.evaluate("""() => {
+        const panel=document.querySelector("presenze-pulizie");
+        const h=panel.h;
+        panel.remove();
+        if (window.customCards.length!==5) throw Error("picker");
+        for (const k of ["calendar","week","today","summary","sync","calendario"]) {
+          const card=document.createElement("cherry-"+k);
+          card.setConfig({title:"My "+k});
+          card.hass=h;
+          document.body.append(card)
+        }
+    }""")
+    card = page.locator("cherry-calendar")
+    assert card.locator("header span").inner_text() == "My calendar"
+    page.locator("cherry-sync #key").wait_for()
+    assert page.locator("cherry-sync details").evaluate("e=>e.open")
+    for kind in ["calendar", "week", "today", "summary", "sync", "calendario"]:
+        assert page.locator("cherry-" + kind).evaluate("e=>e.scrollWidth<=375"), kind
+
+    def select(m):
+        card.locator("#month").evaluate(
+            "(el,m)=>{el.value=m;el.dispatchEvent(new Event('change'))}", m
+        )
+
+    select("2028-02")
+    assert card.locator(".cell").count() == 29
+    card.locator("#next").click()
+    assert card.locator(".cell").count() == 31
+    card.locator("#prev").click()
+    card.locator("[data-day='2028-02-29']").click()
+    assert card.locator("[name=day]").input_value() == "2028-02-29"
+    card.locator("[name=site]").fill("Test")
+    card.locator("select").select_option("Presente")
+    page.locator("cherry-summary #month").evaluate(
+        "(el)=>{el.value='2028-02';el.dispatchEvent(new Event('change'))}"
+    )
+    card.get_by_text("Salva", exact=True).click()
+    page.locator("cherry-summary .stats").get_by_text(
+        "3 h", exact=True
+    ).first.wait_for()
+    assert card.locator(".done").count() == 1
+    card.locator("#only").click()
+    assert card.locator(".muted").count() == 28
+    with page.expect_download() as info:
+        card.locator("#csv").click()
+    assert "29/02/2028;Test" in open(info.value.path()).read().replace('"', "")
+    select("2026-12")
+    page.set_viewport_size({"width": 1080, "height": 920})
+    card.evaluate("e=>e.style.width='360px'")
+    assert card.evaluate("e=>e.scrollWidth<=360")
+    print("OK Lovelace, pairing, leap day, shared refresh, export, compact width")
     browser.close()

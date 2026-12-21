@@ -1,0 +1,30 @@
+title: Cherry
+views:
+  - title: Presenze
+    path: presenze
+    icon: mdi:fruit-cherries
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:cherry-calendar
+            title: Calendario
+            view: month
+            only_shifts: false
+      - type: grid
+        cards:
+          - type: custom:cherry-today
+            title: Oggi
+          - type: custom:cherry-week
+            title: Settimane
+  - title: Riepilogo
+    path: riepilogo
+    icon: mdi:chart-box-outline
+    cards:
+      - type: custom:cherry-summary
+  - title: Sincronizzazione
+    path: sincronizzazione
+    icon: mdi:sync
+    cards:
+      - type: custom:cherry-sync
