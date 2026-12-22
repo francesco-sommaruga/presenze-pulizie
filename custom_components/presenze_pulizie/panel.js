@@ -406,7 +406,7 @@ class Register extends HTMLElement {
   start() {
     this.load();
     this.timer = setInterval(() => {
-      if (!this.busy && !this.q("dialog").open) this.load();
+      if (!document.hidden && !this.busy && !this.q("dialog").open) this.load();
     }, 12000);
   }
   async load(extra = {}) {
@@ -426,7 +426,11 @@ class Register extends HTMLElement {
       const redraw =
         !this.data ||
         this.renderDate !== today() ||
-        JSON.stringify(data.rows) !== JSON.stringify(this.data.rows);
+        Object.keys(data.rows).length !== Object.keys(this.data.rows).length ||
+        Object.keys(data.rows).some(id => {
+          const prev=this.data.rows[id], next=data.rows[id];
+          return !prev || prev.length!==next.length || next.some((head,i)=>head.id!==prev[i].id);
+        });
       this.data = data;
       if ((!this.kind || this.kind==="calendar") && !q(".cherryDocs")) {
         const folder=data.document_folder || this.h.states?.["sensor.cherry_documenti"]?.state;
