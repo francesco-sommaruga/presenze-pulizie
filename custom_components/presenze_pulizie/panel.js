@@ -8,8 +8,63 @@ const esc = (s) =>
   );
 const today = () => new Date().toLocaleDateString("sv-SE");
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-const worked = (v) =>
-  ["Presente", "Permesso"].includes(v.status) ? mins(v.end) - mins(v.start) : 0;
+// Cherry: keep protocol 2. A leave interval lives in the last line of the note.
+// start/end describe the original shift. Historical 14–16 rows were actual time.
+function leaveInfo(v) {
+  const match = /(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$/.exec(v.note || "");
+  const legacy = v.status === "Permesso" && v.start === "14:00" &&
+    v.end === "16:00" && v.planned === 180;
+  const end = legacy ? "17:00" : v.end;
+  if (v.status === "Permesso" && match && +match[1] < +match[2] &&
+      +match[2] - +match[1] === +match[3] && match[1]+":00" >= v.start && match[2]+":00" <= end) {
+    return {from:match[1], to:match[2], end, note:v.note.slice(0,match.index)};
+  }
+  return {from:legacy?"16":"",to:legacy?"17":"",end,note:v.note || ""};
+}
+function leaveMinutes(v) {
+  const a = leaveInfo(v);
+  return 60 * (Number(a.to)-Number(a.from));
+}
+function worked(v) {
+  if (!["Presente","Permesso"].includes(v.status)) return 0;
+  const mins = t => +t.slice(0,2)*60 + +t.slice(3);
+  return mins(leaveInfo(v).end) - mins(v.start) - leaveMinutes(v);
+}
+function leaveFields(root, status, bounds, initial) {
+  const box=root.querySelector("[data-cherry-leave]");
+  const [a,b]=box.querySelectorAll("select");
+  function refresh(reset=false) {
+    const on=status.value==="Permesso";
+    box.hidden=!on;
+    box.style.display=on?"grid":"none";
+    const [start,end]=bounds();
+    const from=reset?initial.from:a.value, to=reset?initial.to:b.value;
+    const slots=Array.from({length:24},(_,i)=>String(i).padStart(2,"0"));
+    for (const [el,sel] of [[a,from],[b,to]]) {
+      el.disabled=!on; el.required=on;
+      el.replaceChildren(new Option("Ora",""));
+      for(const h of slots) {
+        const t=h+":00";
+        if(el===a ? t>=start && +h+1<=parseInt(end,10) :
+            t<=end && t>start && (!from || h>from)) el.add(new Option(t,h));
+      }
+      el.value=sel;
+      if(el.selectedIndex<0) el.selectedIndex=0;
+    }
+  }
+  a.onchange=()=>refresh();
+  refresh(true);
+  return {refresh,apply(v) {
+    if(v.status!=="Permesso")return;
+    if(!a.value||!b.value||a.value>=b.value||a.value+":00"<v.start||b.value+":00">v.end)
+      throw Error("Seleziona le ore di permesso all’interno del turno.");
+    const label="Permesso "+a.value+":00–"+b.value+":00 ("+(+b.value-+a.value)+" h)";
+    v.note=[v.note,label].filter(Boolean).join("\n");
+    if(v.note.length>300)throw Error("Accorcia le note per salvare il permesso.");
+  }};
+}
+const leaveMarkup='<section data-cherry-leave hidden style="grid-template-columns:1fr 1fr;gap:12px;margin:12px 0"><label>Dalle<select aria-label="Permesso dalle" style="width:100%"></select></label><label>Alle<select aria-label="Permesso alle" style="width:100%"></select></label></section>';
+
 const hours = (m) =>
   Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
 const shift = (day, n) => {
@@ -134,6 +189,7 @@ class Register extends HTMLElement {
     .key{margin-top:12px;font-size:12px;color:#cfc7dd}
     .daytile{display:block;width:100%;text-align:left;padding:14px;overflow-wrap:anywhere}
     .daytile strong{color:#ffcbde}
+.cal .vacation,.entry.vacation,.book .vacation{background:#342c46!important;color:#e1cefc!important;border-color:#a48ac166!important}.cal .holiday,.entry.holiday,.book .holiday{background:#403326!important;color:#ffe0ad!important;border-color:#d6aa6866!important}.entry.vacation .s3,.entry.holiday .s5{color:inherit}.cherryDocs{padding:14px 16px;margin:12px 0;border-radius:16px;background:#272338;color:#f9f2fa;font:inherit}.cherryDocs h3{margin:0 0 10px;font-size:16px;font-weight:600}.cherryDocs p{font-size:15px;line-height:1.4;margin:8px 0}.cherryDocs .files{display:flex;flex-wrap:wrap;gap:8px}.cherryDocs .files a{flex:1;display:grid;place-items:center;min-height:44px;background:#413750;border:1px solid #aa91c866;border-radius:12px;text-align:center;text-decoration:none;padding:0 12px;color:#f8eaff;font-size:15px;font-weight:600}.cherryDocs .files a:first-child{background:#54364b;color:#ffe1ef}
     #error:empty{margin:0}#list{overflow-wrap:anywhere}
     @container(max-width:640px){
       .cal{gap:3px}.cell{min-height:68px;padding:6px 1px;text-align:center;gap:3px;border-radius:6px}
@@ -178,6 +234,7 @@ class Register extends HTMLElement {
     <dialog><form><h2></h2><label>Data<input name="day" type="date" required></label>
     <section><label>Sede<input name="site" maxlength="60" list="sites"><datalist id="sites"></datalist></label><label>Stato<select name="status">${states.map((x) => "<option>" + x + "</option>").join("")}</select></label></section>
     <section><label>Entrata<input name="start" type="time"></label><label>Uscita<input name="end" type="time"></label></section>
+    ${leaveMarkup}
     <label>Ore previste<input name="planned" type="number" step="any" min="0" max="24" required></label>
     <label>Festività<input name="holiday" maxlength="100"></label>
     <label>Note<textarea name="note" maxlength="300"></textarea></label><p class="danger" role="alert"></p>
@@ -232,6 +289,7 @@ class Register extends HTMLElement {
         }),
     );
     const f = q("form").elements;
+    f.start.onchange = f.end.onchange = () => this.leave?.refresh();
     f.status.onchange = () => {
       const rest = ["Riposo", "Festività"].includes(f.status.value);
       for (const field of [f.start, f.end, f.site]) field.required = !rest;
@@ -241,6 +299,7 @@ class Register extends HTMLElement {
         f.end.value ||= "17:00";
         if (!Number(f.planned.value)) f.planned.value = "3";
       }
+      this.leave?.refresh();
     };
     q("form").onsubmit = (e) => {
       e.preventDefault();
@@ -254,6 +313,7 @@ class Register extends HTMLElement {
         q("form p").textContent = "Verifica sede e orari di entrata e uscita.";
         return;
       }
+      try { this.leave.apply(v); } catch (error) { q("form p").textContent=error.message; return; }
       this.save(v);
     };
     q("#pair").onclick = () => {
@@ -319,9 +379,15 @@ class Register extends HTMLElement {
         this.renderDate !== today() ||
         JSON.stringify(data.rows) !== JSON.stringify(this.data.rows);
       this.data = data;
+      if ((!this.kind || this.kind==="calendar") && !q(".cherryDocs")) {
+        const folder=data.document_folder || this.h.states?.["sensor.cherry_documenti"]?.state;
+        if (/^[A-Za-z0-9_-]{10,100}$/.test(folder||"")) {
+          q("#tools").insertAdjacentHTML("beforebegin",'<section class="cherryDocs"><h3>Documenti</h3><div class="files"><a href="FOLDER" target="_blank" rel="noopener noreferrer">Carica su Drive ↗</a><a href="FOLDER" target="_blank" rel="noopener noreferrer">Apri cartella ↗</a></div><p>Per caricare usa Nuovo o + nella cartella. Se Google richiede l’accesso, apri la cartella.</p><details data-cr="docs"><summary>Consulta documenti</summary><iframe title="File della cartella Cherry" loading="lazy" referrerpolicy="no-referrer" style="border:0;border-radius:12px;width:100%;height:280px;background:white" src="https://drive.google.com/embeddedfolderview?id=FOLDERID#list"></iframe></details></section>'.replaceAll("FOLDERID",folder).replaceAll("FOLDER","https://drive.google.com/drive/folders/"+folder));
+        }
+      }
       q("#error").textContent = "";
       q("#add").disabled = false;
-      q("details").hidden =
+      q("details:not([data-cr])").hidden =
         !!this.kind && this.kind !== "calendar" && this.kind !== "sync";
       q("#key").textContent = data.public;
       q("#off").hidden = !data.peer;
@@ -372,7 +438,14 @@ class Register extends HTMLElement {
       f.elements[k].value = v[k] || "";
     f.elements.day.readOnly = !!row;
     f.elements.planned.value = v.planned / 60;
+    const info=leaveInfo(v);
+    f.elements.note.value=info.note;
+    if(info.end) f.elements.end.value=info.end;
+    if(row && versions.length===1 && v.status==="Prevista" && v.day<=today())
+      f.elements.status.value="Presente";
+    this.leave=null;
     f.elements.status.onchange();
+    this.leave=leaveFields(f,f.elements.status,()=>[f.elements.start.value,f.elements.end.value],info);
     q("#delete").hidden = !row;
     q("dialog").showModal();
   }
@@ -418,6 +491,8 @@ class Register extends HTMLElement {
             : i === 6
               ? "rest"
               : "leave");
+      if(v?.status==="Ferie")el.classList.add("vacation");
+      if(v?.status==="Festività")el.classList.add("holiday");
       if (this.only && !job) el.classList.add("muted");
       if (i === 1 || i === 2) el.classList.add("done");
       if (d === start)
@@ -533,7 +608,7 @@ class Register extends HTMLElement {
     list.innerHTML = "";
     this.exportRows = rows;
     if (this.kind === "sync") {
-      q("details").open = true;
+      q("details:not([data-cr])").open = true;
       return;
     }
     for (const [id, a] of all.filter(([, a]) => a.length > 1)) {
@@ -581,6 +656,7 @@ class Register extends HTMLElement {
     }
     const stats = [
       ["Ore lavorate", hours(t.worked)],
+      ["Ore di permesso", hours(scope.reduce((n,v)=>n+leaveMinutes(v),0))],
       ["Ore previste", hours(t.planned)],
       ["Ferie", t.leave + " gg"],
       ["Assenze", t.absent + " gg"],
@@ -631,7 +707,7 @@ class Register extends HTMLElement {
       );
       for (const v of visible) {
         const el = document.createElement("button");
-        el.className = "entry" + (v.day === today() ? " today" : "");
+        el.className = "entry" + (v.status==="Ferie"?" vacation":v.status==="Festività"?" holiday":"") + (v.day === today() ? " today" : "");
         const note = [v.holiday, v.note].filter(Boolean).map(esc).join(" · ");
         el.innerHTML =
           "<b>" +
@@ -753,7 +829,7 @@ for (const [suffix, label, description, tab] of cards) {
       this.only = config.only_shifts === true;
       this.q("header span").textContent = config.title ?? label;
       if (this.data)
-        this.q("details").hidden = !["sync", "calendar"].includes(this.kind);
+        this.q("details:not([data-cr])").hidden = !["sync", "calendar"].includes(this.kind);
       this.draw();
     }
     getCardSize() {

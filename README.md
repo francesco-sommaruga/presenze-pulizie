@@ -64,7 +64,15 @@ Aggiorna entrambi i nodi prima di sincronizzarli. Il protocollo 2 richiede la st
 - **Calendario** consente di toccare una giornata per modificare sede, stato, orari, ore previste, festività e note. Il pulsante **＋ Giornata** aggiunge una data mancante. È prevista una sola riga per giorno. Per correggere la data occorre eliminare e reinserire la giornata.
 - **Settimane** include i giorni da lunedì a domenica disponibili nel registro, anche a cavallo di due mesi. I totali in alto restano mensili.
 - **Riepilogo** mostra l’anno del mese selezionato e il dettaglio mensile per sede.
-- Solo **Presente** e **Permesso** conteggiano l’intervallo effettivo fra ingresso e uscita nello stesso giorno. Per un permesso inserisci le ore effettivamente svolte. **Prevista**, **Ferie** e **Assente** mantengono le ore pianificate. **Riposo** e **Festività** azzerano gli orari. Il calendario importato conserva le assegnazioni del foglio originale. Le nuove date si inseriscono manualmente.
+- Solo **Presente** e **Permesso** conteggiano l’intervallo effettivo fra ingresso e uscita nello stesso giorno. Per un permesso indica entrata e uscita del turno intero e scegli **Dalle** e **Alle** a ore intere. Il registro sottrae il permesso dai totali e dal CSV. Per compatibilità con il protocollo 2, l’ultima riga delle note conserva l’intervallo. Aggiorna entrambi i pannelli prima di usare questa funzione, perché i pannelli precedenti conteggiano l’intero turno. I vecchi permessi 14–16 su tre ore restano validi. **Prevista**, **Ferie** e **Assente** mantengono le ore pianificate. **Riposo** e **Festività** azzerano gli orari. Il calendario importato conserva le assegnazioni del foglio originale. Le nuove date si inseriscono manualmente.
+
+### Convalida e documenti
+
+Aprendo un turno previsto di oggi o del passato si propone **Presente**. Solo **Salva** lo conferma. Si può scegliere un altro stato oppure annullare. I turni futuri restano previsti. Le ferie sono lilla, le festività ambra.
+
+Per visualizzare la sezione Documenti aggiungi `cartella_documenti: !secret cherry_folder_id` dentro `presenze_pulizie:` su ogni nodo interessato. Usa soltanto l’identificativo della cartella Drive. I permessi si gestiscono su Google Drive. Il pulsante apre Drive per scegliere Nuovo o + e caricare i file. L’anteprima richiede l’accesso a Google e può dipendere dalle impostazioni sui cookie. In alternativa usa Apri cartella. Questo non abilita la scrittura automatica in un file Excel.
+
+Test dei permessi: `node --test test_hours.cjs`.
 
 ## Sincronizzazione privata
 

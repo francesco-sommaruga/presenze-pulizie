@@ -27,6 +27,7 @@ CONFIG_SCHEMA = vol.Schema(
     {
         vol.Required(DOMAIN): {
             vol.Optional("pannello", default=True): bool,
+            vol.Optional("cartella_documenti"): vol.Match(r"^[A-Za-z0-9_-]{10,100}$"),
             vol.Required("ip_locale"): vol.All(str, private_ip),
             vol.Required("ip_remoto"): vol.All(str, private_ip),
         }
@@ -69,6 +70,7 @@ async def async_setup(hass, config):
                     await run(db.write, s["row"], s["parents"], s["value"])
                 result = dict(
                     added=added,
+                    document_folder=config[DOMAIN].get("cartella_documenti"),
                     rows=await run(db.rows),
                     public=db.public,
                     peer=db.peer,
@@ -91,7 +93,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(url, str(Path(__file__).with_name("panel.js")), False)]
     )
-    module = url + "?v=2.1.0"
+    module = url + "?v=2.1.2"
     frontend.add_extra_js_url(hass, module)
     if config[DOMAIN].get("pannello", True):
         await panel_custom.async_register_panel(
