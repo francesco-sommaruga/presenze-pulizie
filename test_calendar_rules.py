@@ -19,8 +19,7 @@ for d,v in [(days[0],None),(days[0],dict(day=days[2])),('',dict(day=days[0]))]:
     except ValueError:pass
     else:raise AssertionError
 for st in ['Ferie','Permesso','Assente','Prevista']:
-    assert guard(rows,days[1],dict(day=days[1],status=st),days[9])['status']==('Presente' if st=='Prevista' else st)
-print('OK')
+    assert guard(rows,days[1],dict(day=days[1],status=st,planned=180),days[9])['status']==('Presente' if st=='Prevista' else st)
 
 periods = [dict(sede="Sede A", dal=days[1], al=days[2])]
 for site in ["Sede A", "Sede B"]:
@@ -30,4 +29,11 @@ for site in ["Sede A", "Sede B"]:
     assert result == ([] if site == "Sede A" else [days[1]])
     confirmed = guard(test_rows, days[1], row, days[9], periods)
     assert confirmed["status"] == ("Prevista" if site == "Sede A" else "Presente")
-assert guard({}, "", dict(day=days[2], site="Sede A", status="Prevista"), days[9], periods)["status"] == "Prevista"
+assert guard({}, "", dict(day=days[2], site="Sede A", status="Prevista", planned=180), days[9], periods)["status"] == "Prevista"
+
+for planned, holiday in [(0, ""), (180, "Festività")]:
+    row = dict(day=days[1], status="Prevista", planned=planned, holiday=holiday)
+    test_rows = {days[1]: [dict(id=days[1], value=row)]}
+    assert guard(test_rows, days[1], row, days[9])["status"] == "Prevista"
+    assert finish(Fake(), test_rows, days[9], None) == []
+print("OK")

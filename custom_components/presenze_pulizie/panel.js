@@ -67,15 +67,23 @@ function leaveMinutes(v) { return leaveInfo(v).leave*60; }
 function equivalentDay(heads) {
   if(heads.length===1)return heads[0].value;
   const v=heads[0]?.value;
-  if(!v || v.status!=="Permesso" || !leaveInfo(v).leave)return null;
-  const clean=leaveInfo(v).note;
-  if(!heads.every(({value:w})=>w && ["day","site","status","start","end","planned","holiday"].every(k=>w[k]===v[k]) && leaveInfo(w).note===clean))return null;
-  return heads.map(x=>x.value).find(w=>w.note!==clean)||v;
+  if(!v || v.status!=="Permesso")return null;
+  const info=leaveInfo(v);
+  if(!info.leave)return null;
+  const fields=["day","site","status","start","end","planned","holiday"];
+  for(const {value:w} of heads.slice(1)){
+    if(!w || !fields.every(k=>w[k]===v[k]))return null;
+    const other=leaveInfo(w);
+    if(other.range!==info.range || other.leave!==info.leave || other.note!==info.note)return null;
+  }
+  return heads.map(x=>x.value).find(w=>w.note!==info.note)||v;
 }
 const leaveMarkup='<section data-cherry-leave hidden style="grid-template-columns:1fr 1fr;gap:12px;margin:12px 0"><label>Entrata<select aria-label="Entrata" style="width:100%"></select></label><label>Uscita<select aria-label="Uscita" style="width:100%"></select></label><output style="grid-column:1/-1;font-size:15px;line-height:1.4" aria-live="polite"></output></section>';
 function leaveFields(root,status,initial){
   const box=root.querySelector("[data-cherry-leave]");
   const [a,b]=box.querySelectorAll("select"),out=box.querySelector("output");
+  a.replaceChildren();
+  b.replaceChildren();
   for(const h of [14,15,16])a.add(new Option(timeAt(h),timeAt(h)));
   for(const h of [15,16,17])b.add(new Option(timeAt(h),timeAt(h)));
   a.value=initial.split?"":initial.start||"14:00";
@@ -514,7 +522,8 @@ class Register extends HTMLElement {
       f.elements.start.value="14:00";
       f.elements.end.value="17:00";
     }
-    if(row && versions.length===1 && v.status==="Prevista" && v.day<=today() &&
+    if(row && versions.length===1 && v.status==="Prevista" && v.day<today() &&
+       v.planned>0 && !v.holiday &&
        !this.data.exclusions?.some(p=>p.sede===v.site && p.dal<=v.day && v.day<=p.al))
       f.elements.status.value="Presente";
     this.leave=null;

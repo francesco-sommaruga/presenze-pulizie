@@ -39,6 +39,22 @@ with sync_playwright() as pw:
         page.get_by_text("Riepilogo", exact=True).click()
         assert "759 h" in page.locator("#list").inner_text()
         page.get_by_text("Calendario", exact=True).click()
+    page.clock.set_fixed_time("2027-03-15T12:00:00Z")
+    for day, planned, holiday, expected in [
+        ("2027-03-14", 180, "", "Presente"),
+        ("2027-03-14", 0, "", "Prevista"),
+        ("2027-03-14", 180, "Festività", "Prevista"),
+        ("2027-03-15", 180, "", "Prevista"),
+    ]:
+        page.evaluate(
+            """value => {
+                const panel = document.querySelector('presenze-pulizie');
+                panel.edit(value.day, [{id: 'test', value}]);
+            }""",
+            dict(day=day, planned=planned, holiday=holiday, status="Prevista"),
+        )
+        assert page.locator("[name=status]").input_value() == expected
+        page.keyboard.press("Escape")
     month("2028-04")
     page.locator("#agenda").click()
     page.locator("#add").click()
@@ -58,6 +74,9 @@ with sync_playwright() as pw:
         and not page.locator("i i").count()
     )
     page.locator("button.entry").click()
+    for label, hours in [("Entrata", [14, 15, 16]), ("Uscita", [15, 16, 17])]:
+        options = page.locator(f'[aria-label="{label}"] option')
+        assert options.all_text_contents() == [f"{h}:00" for h in hours]
     page.locator("[name=status]").select_option("Ferie")
     page.get_by_text("Salva").click()
     assert "1 gg" in page.locator("#list").inner_text()

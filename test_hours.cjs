@@ -62,3 +62,14 @@ test("Calendario compatto, permessi e mesi chiusi",()=>{
   assert.equal(env.isClosed("2026-12-31","2027-01-01"),true);
   assert.equal(env.isClosed("2027-01-01","2027-01-02"),false);
 });
+
+test("Permessi storici con intervalli diversi restano in conflitto",()=>{
+  const legacy=interval=>({value:{...shift,note:"Nota\nPermesso "+interval}});
+  const first=legacy("14:00–15:00 (1 h)");
+  for(const other of [legacy("14:00–16:00 (2 h)"),legacy("16:00–17:00 (1 h)"),
+                      {value:{...shift,note:"Nota"}}]){
+    assert.equal(env.equivalentDay([first,other]),null);
+    assert.equal(env.equivalentDay([other,first]),null);
+  }
+  assert.equal(env.equivalentDay([first,legacy("14:00–15:00 (1 h)")]),first.value);
+});
