@@ -56,3 +56,10 @@ git diff --check origin/main...HEAD
 ```
 
 Aggiungi verifiche mirate per il comportamento modificato. Per i cambiamenti alla convalida prova entrambi i valori di `convalida_automatica`, i mesi chiusi e il salvataggio effettivo dal pannello. Specifica quali verifiche sono locali e quali sono state effettuate su Home Assistant.
+
+## Pubblicazione su Marketplace
+
+- Prima di una PR che modifica il componente, concorda la versione con lo sviluppatore. Aggiorna `custom_components/presenze_pulizie/manifest.json` nel formato `X.Y.Z` e allinea il riferimento a `panel.js` in `__init__.py` se cambia il pannello. Per documentazione e test mantieni la versione corrente.
+- Confronta il manifest con l’ultima release stabile e i tag remoti anche per le PR di sola documentazione. Se il merge pubblicherà una versione, indica versione e note nella richiesta di conferma. L’approvazione deve comprendere la pubblicazione. Se il tag esiste senza una release corrispondente, fermati e coinvolgi lo sviluppatore.
+- Scrivi le istruzioni di aggiornamento in `.github/releases/vX.Y.Z.md`. In assenza del file, GitHub genera le note. Al merge su `main` il workflow `Release Marketplace` verifica la PR e pubblica tag, release e ZIP solo per una versione superiore all’ultima stabile. Non creare release o tag a mano.
+- Dopo il merge verifica l’esecuzione con `gh run list --workflow release.yml`. Se era prevista una release, controlla con `gh release view vX.Y.Z` il tag, le note e lo ZIP e verifica che il tag punti al commit di merge. In caso di errore analizza i log, informa lo sviluppatore e applica il ciclo di PR e review per le correzioni.
