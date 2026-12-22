@@ -357,9 +357,11 @@ class Register extends HTMLElement {
       for (const field of [f.start, f.end, f.site]) field.required = !rest;
       for (const field of [f.start, f.end, f.planned]) field.disabled = rest;
       if (!rest) {
+        // Preserve explicit zero hours on existing shifts.
+        if (f.planned.value === "" || (!f.start.value && !f.end.value && f.planned.value === "0"))
+          f.planned.value = "3";
         f.start.value ||= "14:00";
         f.end.value ||= "17:00";
-        if (!Number(f.planned.value)) f.planned.value = "3";
       }
       const permission=f.status.value==="Permesso";
       for(const field of [f.planned,f.holiday,f.note]) {

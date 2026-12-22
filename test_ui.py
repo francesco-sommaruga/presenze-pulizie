@@ -16,6 +16,7 @@ with sync_playwright() as pw:
     const data={public:'abc',peer:'',rows:{}};
     for (const v of values)data.rows[v.day]=[{value:v,id:v.day}];
     document.querySelector('presenze-pulizie').hass={callWS:async ({save})=>{
+    if(save) window.lastSaved = save.value;
     if(save){if(save.value)data.rows[save.value.day]=[{value:save.value,id:'1'}];else delete data.rows[save.row]}
     return structuredClone(data)}}}""",
         values,
@@ -51,10 +52,18 @@ with sync_playwright() as pw:
                 const panel = document.querySelector('presenze-pulizie');
                 panel.edit(value.day, [{id: 'test', value}]);
             }""",
-            dict(day=day, planned=planned, holiday=holiday, status="Prevista"),
+            dict(day=day, planned=planned, holiday=holiday, status="Prevista",
+                 site="Sede A", start="14:00", end="17:00", note=""),
         )
         assert page.locator("[name=status]").input_value() == expected
-        page.keyboard.press("Escape")
+        if planned == 0:
+            page.locator("[name=note]").fill("Solo una nota")
+            page.get_by_text("Salva", exact=True).click()
+            page.locator("dialog").wait_for(state="hidden")
+            saved = page.evaluate("window.lastSaved")
+            assert saved["planned"] == 0 and saved["status"] == "Prevista", saved
+        else:
+            page.keyboard.press("Escape")
     month("2028-04")
     page.locator("#agenda").click()
     page.locator("#add").click()
