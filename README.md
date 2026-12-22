@@ -2,6 +2,12 @@
 
 Registro giornaliero per due case in Home Assistant. Ogni nodo conserva una copia SQLite locale e può lavorare anche quando l’altro è spento. Il pannello è riservato agli amministratori. La versione 2 gestisce esclusivamente le presenze.
 
+## Aggiornamento rapido per chi ha già la versione 2.1.1
+
+Per provare solo la nuova interfaccia salva una copia di `/config/custom_components/presenze_pulizie/panel.js` e sostituisci quel solo file con il corrispondente di questo ramo. Ricarica la pagina senza cache o riapri la app. Stessa operazione su entrambi i nodi. Mantieni database, chiavi, impostazioni NetBird ed eventuali personalizzazioni locali. Per tornare indietro ripristina la copia del file.
+
+Per attivare anche Documenti in un’installazione standard, aggiorna il componente completo, configura `cartella_documenti` come indicato sotto e riavvia Core. Il solo aggiornamento grafico non richiede queste operazioni. Se hai modificato `__init__.py` localmente, integra le modifiche senza sovrascriverlo.
+
 ## Installazione da Marketplace
 
 In Home Assistant con Marketplace aggiungi come repository personalizzato di tipo **Integrazione** il link `https://github.com/francesco-sommaruga/presenze-pulizie`. Se richiesto, collega GitHub. Installa la versione stabile. Sui sistemi precedenti compatibili con HACS puoi usare lo stesso repository personalizzato.
@@ -64,11 +70,11 @@ Aggiorna entrambi i nodi prima di sincronizzarli. Il protocollo 2 richiede la st
 - **Calendario** consente di toccare una giornata per modificare sede, stato, orari, ore previste, festività e note. Il pulsante **＋ Giornata** aggiunge una data mancante. È prevista una sola riga per giorno. Per correggere la data occorre eliminare e reinserire la giornata.
 - **Settimane** include i giorni da lunedì a domenica disponibili nel registro, anche a cavallo di due mesi. I totali in alto restano mensili.
 - **Riepilogo** mostra l’anno del mese selezionato e il dettaglio mensile per sede.
-- Solo **Presente** e **Permesso** conteggiano l’intervallo effettivo fra ingresso e uscita nello stesso giorno. Per un permesso indica entrata e uscita del turno intero e scegli **Dalle** e **Alle** a ore intere. Il registro sottrae il permesso dai totali e dal CSV. Per compatibilità con il protocollo 2, l’ultima riga delle note conserva l’intervallo. Aggiorna entrambi i pannelli prima di usare questa funzione, perché i pannelli precedenti conteggiano l’intero turno. I vecchi permessi 14–16 su tre ore restano validi. **Prevista**, **Ferie** e **Assente** mantengono le ore pianificate. **Riposo** e **Festività** azzerano gli orari. Il calendario importato conserva le assegnazioni del foglio originale. Le nuove date si inseriscono manualmente.
+- Solo **Presente** e **Permesso** conteggiano l’intervallo effettivo fra ingresso e uscita nello stesso giorno. Scegli **Permesso** e indica solo le ore intere di **Entrata** e **Uscita** effettive. Il turno di riferimento è 14–17. Con 14–16 risultano 2 ore lavorate e 1 ora di permesso dalle 16 alle 17. Con 15–16 risultano due intervalli di permesso, 14–15 e 16–17. Un turno completo diventa **Presente**. Il formato del registro e il protocollo 2 restano invariati. I vecchi permessi con un’interruzione centrale conservano il totale e l’intervallo finché non vengono sostituiti esplicitamente. **Prevista**, **Ferie** e **Assente** mantengono le ore pianificate. **Riposo** e **Festività** azzerano gli orari. Il calendario importato conserva le assegnazioni del foglio originale. Le nuove date si inseriscono manualmente.
 
 ### Convalida e documenti
 
-Aprendo un turno previsto di oggi o del passato si propone **Presente**. Solo **Salva** lo conferma. Si può scegliere un altro stato oppure annullare. I turni futuri restano previsti. Le ferie sono lilla, le festività ambra.
+Tocca un giorno direttamente nel calendario o nell’elenco. Per chiudere senza salvare tocca fuori dal riquadro o scegli Annulla. Aprendo un turno previsto di oggi o del passato si propone **Presente**. Solo **Salva** lo conferma. Si può scegliere un altro stato oppure annullare. I turni futuri restano previsti. Permessi, ferie e festivi hanno etichette diverse e tre sfumature di rosso. Due versioni identiche salvo la nota automatica di permesso vengono conteggiate una volta sola. Al salvataggio si consolidano le revisioni. Le differenze sostanziali rimangono da risolvere.
 
 Per visualizzare la sezione Documenti aggiungi `cartella_documenti: !secret cherry_folder_id` dentro `presenze_pulizie:` su ogni nodo interessato. Usa soltanto l’identificativo della cartella Drive. I permessi si gestiscono su Google Drive. Il pulsante apre Drive per scegliere Nuovo o + e caricare i file. L’anteprima richiede l’accesso a Google e può dipendere dalle impostazioni sui cookie. In alternativa usa Apri cartella. Questo non abilita la scrittura automatica in un file Excel.
 

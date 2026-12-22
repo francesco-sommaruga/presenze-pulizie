@@ -21,3 +21,35 @@ test("Dati preesistenti e altre causali",()=>{
   for(const status of ["Ferie","Prevista","Festività","Assente","Riposo"])
     assert.equal(env.worked({...shift,status}),0);
 });
+for (let a=14;a<17;a++) for(let b=a+1;b<=17;b++) {
+  test("Lavoro "+a+"–"+b,()=>{
+    const row={...shift,start:a+":00",end:b+":00"};
+    const calc=env.attendance(row.start,row.end);
+    row.note=calc.label;
+    assert.equal(env.worked(row),60*(b-a));
+    assert.equal(env.leaveMinutes(row),60*(3-b+a));
+    assert.equal(env.leaveInfo(row).note,"");
+  });
+}
+test("Turno 14–16: nota facoltativa, nessun doppio conteggio",()=>{
+  const v={...shift,end:"16:00",note:""};
+  const a=[{value:v},{value:{...v,note:"Permesso 16:00–17:00 (1 h)"}}];
+  assert.equal(env.worked(env.equivalentDay(a)),120);
+  assert.equal(env.leaveInfo(v).range,"16:00–17:00");
+  assert.equal(env.equivalentDay([a[0],{value:{...v,site:"Altra"}}]),null);
+  assert.equal(env.equivalentDay([a[0],{value:null}]),null);
+  assert.equal(env.equivalentDay([a[0],{value:{...v,note:"Altro"}}]),null);
+});
+test("Orari non validi",()=>{
+  for(const [a,b] of [["14:30","16:00"],["14:00","18:00"],["16:00","15:00"],["14:00","14:00"]])
+    assert.throws(()=>env.attendance(a,b));
+});
+test("Un tocco esterno annulla solo se iniziato fuori",()=>{
+  let closed=0;
+  const dialog={close(){closed++},getBoundingClientRect:()=>({left:10,top:10,right:90,bottom:90})};
+  env.closeOnBackdrop(dialog);
+  const event=x=>({target:dialog,clientX:x,clientY:x});
+  for(const [a,b] of [[15,15],[15,5],[5,15]]){dialog.onpointerdown(event(a));dialog.onclick(event(b))}
+  assert.equal(closed,0);
+  dialog.onpointerdown(event(5));dialog.onclick(event(5));assert.equal(closed,1);
+});

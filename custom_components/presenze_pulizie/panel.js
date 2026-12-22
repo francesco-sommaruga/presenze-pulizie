@@ -8,62 +8,101 @@ const esc = (s) =>
   );
 const today = () => new Date().toLocaleDateString("sv-SE");
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-// Cherry: keep protocol 2. A leave interval lives in the last line of the note.
-// start/end describe the original shift. Historical 14–16 rows were actual time.
-function leaveInfo(v) {
-  const match = /(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$/.exec(v.note || "");
-  const legacy = v.status === "Permesso" && v.start === "14:00" &&
-    v.end === "16:00" && v.planned === 180;
-  const end = legacy ? "17:00" : v.end;
-  if (v.status === "Permesso" && match && +match[1] < +match[2] &&
-      +match[2] - +match[1] === +match[3] && match[1]+":00" >= v.start && match[2]+":00" <= end) {
-    return {from:match[1], to:match[2], end, note:v.note.slice(0,match.index)};
-  }
-  return {from:legacy?"16":"",to:legacy?"17":"",end,note:v.note || ""};
+// Protocollo 2: entrata e uscita effettive. Il turno standard è 14–17.
+// Legge anche i vecchi permessi con intervallo scritto nell'ultima riga.
+const timeAt = h => String(h).padStart(2,"0")+":00";
+const span = (a,b) => timeAt(a)+"–"+timeAt(b);
+function attendance(start,end) {
+  const a=Number(start.slice(0,2)), b=Number(end.slice(0,2));
+  if(!start || !end || timeAt(a)!==start || timeAt(b)!==end || a<14 || b>17 || a>=b)
+    throw Error("Scegli entrata e uscita tra le 14:00 e le 17:00, in ordine.");
+  const parts=[];
+  if(a>14) parts.push(span(14,a));
+  if(b<17) parts.push(span(b,17));
+  const leave=3-(b-a), range=parts.join(", ");
+  return {start,end,range,leave,label:leave?"Permesso "+range+" ("+leave+" h)":""};
 }
-function leaveMinutes(v) {
-  const a = leaveInfo(v);
-  return 60 * (Number(a.to)-Number(a.from));
+function leaveInfo(v) {
+  const note=v.note||"";
+  const basic={start:v.start,end:v.end,note,leave:0,range:""};
+  if(v.status!=="Permesso")return basic;
+  const old=/(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$/.exec(note);
+  if(old && v.start==="14:00" && v.end==="17:00" &&
+      +old[1]>=14 && +old[2]<=17 && +old[2]>+old[1] && +old[2]-+old[1]===+old[3]){
+    const a=+old[1],b=+old[2];
+    return {...basic,start:a===14?timeAt(b):v.start,end:b===17?timeAt(a):v.end,
+      range:span(a,b),leave:b-a,note:note.slice(0,old.index),split:a!==14&&b!==17||b-a===3};
+  }
+  try {
+    const actual=attendance(v.start,v.end);
+    if(v.planned===180 && actual.leave){
+      const suffix=actual.label;
+      return {...actual,note:note===suffix?"":note.endsWith("\n"+suffix)?note.slice(0,-suffix.length-1):note};
+    }
+  } catch { /* Turni storici fuori dalla fascia ordinaria. */ }
+  return basic;
 }
 function worked(v) {
-  if (!["Presente","Permesso"].includes(v.status)) return 0;
-  const mins = t => +t.slice(0,2)*60 + +t.slice(3);
-  return mins(leaveInfo(v).end) - mins(v.start) - leaveMinutes(v);
+  if(!["Presente","Permesso"].includes(v.status))return 0;
+  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+  const x=leaveInfo(v);
+  return x.split ? 180-60*x.leave : minutes(x.end)-minutes(x.start);
 }
-function leaveFields(root, status, bounds, initial) {
+function leaveMinutes(v) { return leaveInfo(v).leave*60; }
+function equivalentDay(heads) {
+  if(heads.length===1)return heads[0].value;
+  const v=heads[0]?.value;
+  if(!v || v.status!=="Permesso" || !leaveInfo(v).leave)return null;
+  const clean=leaveInfo(v).note;
+  if(!heads.every(({value:w})=>w && ["day","site","status","start","end","planned","holiday"].every(k=>w[k]===v[k]) && leaveInfo(w).note===clean))return null;
+  return heads.map(x=>x.value).find(w=>w.note!==clean)||v;
+}
+const leaveMarkup='<section data-cherry-leave hidden style="grid-template-columns:1fr 1fr;gap:12px;margin:12px 0"><label>Entrata<select aria-label="Entrata" style="width:100%"></select></label><label>Uscita<select aria-label="Uscita" style="width:100%"></select></label><output style="grid-column:1/-1;font-size:15px;line-height:1.4" aria-live="polite"></output></section>';
+function leaveFields(root,status,initial){
   const box=root.querySelector("[data-cherry-leave]");
-  const [a,b]=box.querySelectorAll("select");
-  function refresh(reset=false) {
+  const [a,b]=box.querySelectorAll("select"),out=box.querySelector("output");
+  for(const h of [14,15,16])a.add(new Option(timeAt(h),timeAt(h)));
+  for(const h of [15,16,17])b.add(new Option(timeAt(h),timeAt(h)));
+  a.value=initial.split?"":initial.start||"14:00";
+  b.value=initial.split?"":initial.end||"17:00";
+  function refresh(){
     const on=status.value==="Permesso";
     box.hidden=!on;
     box.style.display=on?"grid":"none";
-    const [start,end]=bounds();
-    const from=reset?initial.from:a.value, to=reset?initial.to:b.value;
-    const slots=Array.from({length:24},(_,i)=>String(i).padStart(2,"0"));
-    for (const [el,sel] of [[a,from],[b,to]]) {
-      el.disabled=!on; el.required=on;
-      el.replaceChildren(new Option("Ora",""));
-      for(const h of slots) {
-        const t=h+":00";
-        if(el===a ? t>=start && +h+1<=parseInt(end,10) :
-            t<=end && t>start && (!from || h>from)) el.add(new Option(t,h));
-      }
-      el.value=sel;
-      if(el.selectedIndex<0) el.selectedIndex=0;
-    }
+    a.required=b.required=on;
+    a.disabled=b.disabled=!on;
+    if(!on)return;
+    for(const opt of b.options)opt.disabled=opt.value<=a.value;
+    try{
+      const t=attendance(a.value,b.value);
+      out.textContent=(3-t.leave)+" h lavorate · "+(t.label||"Nessun permesso, salva come Presente");
+    }catch(e){out.textContent=initial.split?"Permesso già registrato: "+initial.range+". Seleziona un turno continuo solo per sostituirlo.":e.message}
   }
-  a.onchange=()=>refresh();
-  refresh(true);
-  return {refresh,apply(v) {
+  a.onchange=()=>{if(b.value<=a.value)b.value=timeAt(parseInt(a.value,10)+1);refresh()};
+  b.onchange=refresh;
+  refresh();
+  return {refresh,apply(v){
     if(v.status!=="Permesso")return;
-    if(!a.value||!b.value||a.value>=b.value||a.value+":00"<v.start||b.value+":00">v.end)
-      throw Error("Seleziona le ore di permesso all’interno del turno.");
-    const label="Permesso "+a.value+":00–"+b.value+":00 ("+(+b.value-+a.value)+" h)";
-    v.note=[v.note,label].filter(Boolean).join("\n");
-    if(v.note.length>300)throw Error("Accorcia le note per salvare il permesso.");
+    const t=attendance(a.value,b.value);
+    Object.assign(v,{start:t.start,end:t.end,planned:180,status:t.leave?"Permesso":"Presente"});
+    v.note=[v.note,t.label].filter(Boolean).join("\n");
+    if(v.note.length>300)throw Error("La nota è troppo lunga per aggiungere il permesso.");
   }};
 }
-const leaveMarkup='<section data-cherry-leave hidden style="grid-template-columns:1fr 1fr;gap:12px;margin:12px 0"><label>Dalle<select aria-label="Permesso dalle" style="width:100%"></select></label><label>Alle<select aria-label="Permesso alle" style="width:100%"></select></label></section>';
+function closeOnBackdrop(dialog) {
+  function outside(e) {
+    if(e.target!==dialog)return false;
+    const r=dialog.getBoundingClientRect();
+    return e.clientX<r.left || e.clientX>=r.right || e.clientY<r.top || e.clientY>=r.bottom;
+  }
+  let pressed=false;
+  dialog.onpointerdown=e=>{pressed=outside(e)};
+  dialog.onpointercancel=()=>{pressed=false};
+  dialog.onclick=e=>{
+    if(pressed && outside(e))dialog.close();
+    pressed=false;
+  };
+}
 
 const hours = (m) =>
   Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
@@ -189,7 +228,7 @@ class Register extends HTMLElement {
     .key{margin-top:12px;font-size:12px;color:#cfc7dd}
     .daytile{display:block;width:100%;text-align:left;padding:14px;overflow-wrap:anywhere}
     .daytile strong{color:#ffcbde}
-.cal .vacation,.entry.vacation,.book .vacation{background:#342c46!important;color:#e1cefc!important;border-color:#a48ac166!important}.cal .holiday,.entry.holiday,.book .holiday{background:#403326!important;color:#ffe0ad!important;border-color:#d6aa6866!important}.entry.vacation .s3,.entry.holiday .s5{color:inherit}.cherryDocs{padding:14px 16px;margin:12px 0;border-radius:16px;background:#272338;color:#f9f2fa;font:inherit}.cherryDocs h3{margin:0 0 10px;font-size:16px;font-weight:600}.cherryDocs p{font-size:15px;line-height:1.4;margin:8px 0}.cherryDocs .files{display:flex;flex-wrap:wrap;gap:8px}.cherryDocs .files a{flex:1;display:grid;place-items:center;min-height:44px;background:#413750;border:1px solid #aa91c866;border-radius:12px;text-align:center;text-decoration:none;padding:0 12px;color:#f8eaff;font-size:15px;font-weight:600}.cherryDocs .files a:first-child{background:#54364b;color:#ffe1ef}
+.cal .vacation,.entry.vacation,.book .vacation{background:#562638!important;color:#ffd2dd!important;border-color:#cf667f99!important}.cal .holiday,.entry.holiday,.book .holiday{background:#40191f!important;color:#ffbabb!important;border-color:#b74a5199!important}.cal .permission,.entry.permission,.book .permission{background:#723633!important;color:#ffe1d9!important;border-color:#e7887899!important}.entry.vacation .s3,.entry.holiday .s5,.entry.permission .s2{color:inherit}.cherryDocs{padding:14px 16px;margin:12px 0;border-radius:16px;background:#272338;color:#f9f2fa;font:inherit}.cherryDocs h3{margin:0 0 10px;font-size:16px;font-weight:600}.cherryDocs p{font-size:15px;line-height:1.4;margin:8px 0}.cherryDocs .files{display:flex;flex-wrap:wrap;gap:8px}.cherryDocs .files a{flex:1;display:grid;place-items:center;min-height:44px;background:#413750;border:1px solid #aa91c866;border-radius:12px;text-align:center;text-decoration:none;padding:0 12px;color:#f8eaff;font-size:15px;font-weight:600}.cherryDocs .files a:first-child{background:#54364b;color:#ffe1ef}
     #error:empty{margin:0}#list{overflow-wrap:anywhere}
     @container(max-width:640px){
       .cal{gap:3px}.cell{min-height:68px;padding:6px 1px;text-align:center;gap:3px;border-radius:6px}
@@ -289,7 +328,7 @@ class Register extends HTMLElement {
         }),
     );
     const f = q("form").elements;
-    f.start.onchange = f.end.onchange = () => this.leave?.refresh();
+    closeOnBackdrop(q("dialog"));
     f.status.onchange = () => {
       const rest = ["Riposo", "Festività"].includes(f.status.value);
       for (const field of [f.start, f.end, f.site]) field.required = !rest;
@@ -299,6 +338,14 @@ class Register extends HTMLElement {
         f.end.value ||= "17:00";
         if (!Number(f.planned.value)) f.planned.value = "3";
       }
+      const permission=f.status.value==="Permesso";
+      for(const field of [f.planned,f.holiday,f.note]) {
+        field.parentElement.hidden=permission;
+        field.parentElement.style.display=permission?'none':'';
+      }
+      f.start.parentElement.parentElement.hidden=permission;
+      f.start.parentElement.parentElement.style.display=permission?"none":"";
+      for(const field of [f.start,f.end,f.planned]) field.disabled=rest||permission;
       this.leave?.refresh();
     };
     q("form").onsubmit = (e) => {
@@ -306,7 +353,9 @@ class Register extends HTMLElement {
       const v = Object.fromEntries(new FormData(e.target));
       v.site = v.site.trim();
       v.planned = Math.round(Number(v.planned || 0) * 60);
-      if (f.start.disabled) {
+      if (v.status === "Permesso") {
+        if(!v.site){q("form p").textContent="Seleziona la sede.";return;}
+      } else if (f.start.disabled) {
         v.start = v.end = "";
         v.site = "";
       } else if (v.start >= v.end || !v.site) {
@@ -419,7 +468,7 @@ class Register extends HTMLElement {
     f.reset();
     q("form p").textContent = "";
     q("h2").textContent = row ? "Modifica giornata" : "Nuova giornata";
-    const v = value || {
+    const v = equivalentDay(versions) || value || {
       day: today().startsWith(this.month) ? today() : this.month + "-01",
       status: "Prevista",
       start: "14:00",
@@ -440,12 +489,15 @@ class Register extends HTMLElement {
     f.elements.planned.value = v.planned / 60;
     const info=leaveInfo(v);
     f.elements.note.value=info.note;
-    if(info.end) f.elements.end.value=info.end;
+    if(v.status==="Permesso"){
+      f.elements.start.value="14:00";
+      f.elements.end.value="17:00";
+    }
     if(row && versions.length===1 && v.status==="Prevista" && v.day<=today())
       f.elements.status.value="Presente";
     this.leave=null;
     f.elements.status.onchange();
-    this.leave=leaveFields(f,f.elements.status,()=>[f.elements.start.value,f.elements.end.value],info);
+    this.leave=leaveFields(f,f.elements.status,info);
     q("#delete").hidden = !row;
     q("dialog").showModal();
   }
@@ -461,7 +513,7 @@ class Register extends HTMLElement {
     this.busy = false;
   }
   openDay(day, v) {
-    if (v) this.edit(v.id, this.data.rows[v.id]);
+    if (v) this.edit(v.id, this.data.rows[v.id],equivalentDay(this.data.rows[v.id]));
     else {
       this.edit("", []);
       this.q("form").elements.day.value = day;
@@ -491,6 +543,7 @@ class Register extends HTMLElement {
             : i === 6
               ? "rest"
               : "leave");
+      if(v?.status==="Permesso")el.classList.add("permission");
       if(v?.status==="Ferie")el.classList.add("vacation");
       if(v?.status==="Festività")el.classList.add("holiday");
       if (this.only && !job) el.classList.add("muted");
@@ -514,12 +567,12 @@ class Register extends HTMLElement {
         "</b><span>" +
         esc(name) +
         '</span><small class="long">' +
-        esc(job ? v.status : v?.holiday || v?.site || "") +
+        esc(job ? (v.status==="Permesso"?"Permesso "+leaveInfo(v).range:v.status) : v?.holiday || v?.site || "") +
         '</small><small class="short">' +
         esc(short) +
         "</small>" +
         (job
-          ? '<small class="time">' + esc(v.start + "–" + v.end) + "</small>"
+          ? '<small class="time">' + esc(leaveInfo(v).start + "–" + leaveInfo(v).end) + "</small>"
           : "");
       el.onclick = () => this.openDay(d, v);
       cal.append(el);
@@ -593,8 +646,8 @@ class Register extends HTMLElement {
     const list = this.q("#list"),
       all = Object.entries(this.data.rows);
     const rows = all
-      .filter(([, a]) => a.length === 1)
-      .map(([id, a]) => ({ ...a[0].value, id }))
+      .filter(([, a]) => equivalentDay(a))
+      .map(([id, a]) => ({ ...equivalentDay(a), id }))
       .sort((a, b) => a.day.localeCompare(b.day));
     const sites = [...new Set(rows.map((v) => v.site).filter(Boolean))].sort();
     this.q("#sites").innerHTML = sites
@@ -611,7 +664,7 @@ class Register extends HTMLElement {
       q("details:not([data-cr])").open = true;
       return;
     }
-    for (const [id, a] of all.filter(([, a]) => a.length > 1)) {
+    for (const [id, a] of all.filter(([, a]) => a.length > 1 && !equivalentDay(a))) {
       const box = document.createElement("article");
       box.className = "alert";
       box.innerHTML = "<b>Conflitto · giornata esclusa dai totali</b>";
@@ -707,7 +760,7 @@ class Register extends HTMLElement {
       );
       for (const v of visible) {
         const el = document.createElement("button");
-        el.className = "entry" + (v.status==="Ferie"?" vacation":v.status==="Festività"?" holiday":"") + (v.day === today() ? " today" : "");
+        el.className = "entry" + (v.status==="Permesso"?" permission":"") + (v.status==="Ferie"?" vacation":v.status==="Festività"?" holiday":"") + (v.day === today() ? " today" : "");
         const note = [v.holiday, v.note].filter(Boolean).map(esc).join(" · ");
         el.innerHTML =
           "<b>" +
@@ -726,7 +779,7 @@ class Register extends HTMLElement {
           hours(worked(v)) +
           "</span><span>›</span>" +
           (note ? "<small>" + note + "</small>" : "");
-        el.onclick = () => this.edit(v.id, this.data.rows[v.id]);
+        el.onclick = () => this.openDay(v.day, v);
         block.append(el);
       }
     } else {

@@ -36,11 +36,12 @@ def convert(source):
             match = re.search(r"(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$", v["note"])
             if match:
                 a, b, count = map(int, match.groups())
-                legacy = (v["start"], v["end"], v["planned"]) == ("14:00", "16:00", 180)
-                end = 17 * 60 if legacy else minutes(v["end"])
-                if not (minutes(v["start"]) <= a * 60 < b * 60 <= end and count == b - a):
-                    raise ValueError(f"Permesso non valido per {v['day']}")
-                actual = end - minutes(v["start"]) - count * 60
+                if v["start"] == "14:00" and v["end"] == "17:00":
+                    # Older releases wrote the interval against the whole shift.
+                    if not (14 <= a < b <= 17 and count == b - a):
+                        raise ValueError(f"Permesso non valido per {v['day']}")
+                    actual -= count * 60
+                # New rows already store actual working hours.
         if actual != round(float(r["Ore lavorate"].replace(",", ".")) * 60):
             raise ValueError(f"Ore incoerenti per {v['day']}")
         result.append(v)

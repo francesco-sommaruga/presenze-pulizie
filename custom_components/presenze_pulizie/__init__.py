@@ -93,7 +93,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(url, str(Path(__file__).with_name("panel.js")), False)]
     )
-    module = url + "?v=2.1.2"
+    module = url + "?v=2.1.3"
     frontend.add_extra_js_url(hass, module)
     if config[DOMAIN].get("pannello", True):
         await panel_custom.async_register_panel(
