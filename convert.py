@@ -1,6 +1,6 @@
 """Converte il CSV del registro in un elenco JSON per il comando amministrativo seed."""
 
-import csv, json, sys
+import csv, json, sys, re
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +32,16 @@ def convert(source):
             if v["status"] in ("Presente", "Permesso")
             else 0
         )
+        if v["status"] == "Permesso":
+            match = re.search(r"(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$", v["note"])
+            if match:
+                a, b, count = map(int, match.groups())
+                if v["start"] == "14:00" and v["end"] == "17:00":
+                    # Older releases wrote the interval against the whole shift.
+                    if not (14 <= a < b <= 17 and count == b - a):
+                        raise ValueError(f"Permesso non valido per {v['day']}")
+                    actual -= count * 60
+                # New rows already store actual working hours.
         if actual != round(float(r["Ore lavorate"].replace(",", ".")) * 60):
             raise ValueError(f"Ore incoerenti per {v['day']}")
         result.append(v)

@@ -6,10 +6,130 @@ const esc = (s) =>
         c
       ],
   );
-const today = () => new Date().toLocaleDateString("sv-SE");
+let calendarZone;
+const today = () => new Date().toLocaleDateString("sv-SE",{timeZone:calendarZone});
+function isClosed(day, reference=today()) {
+  return !!day && day.slice(0,7) < reference.slice(0,7);
+}
+function blocked(day) {
+  if (!isClosed(day)) return false;
+  alert("Non è possibile modificare questo mese perché il cedolino è già stato generato.");
+  return true;
+}
+function calendarStatus(v) {
+  if(v.status==="Presente")return "Lavorato";
+  if(v.status!=="Permesso")return v.status;
+  const {leave,range}=leaveInfo(v);
+  return leave && range ? "P"+leave+" - "+range.replaceAll(":00","").replaceAll("–","-") : "Permesso";
+}
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-const worked = (v) =>
-  ["Presente", "Permesso"].includes(v.status) ? mins(v.end) - mins(v.start) : 0;
+// Protocollo 2: entrata e uscita effettive. Il turno standard è 14–17.
+// Legge anche i vecchi permessi con intervallo scritto nell'ultima riga.
+const timeAt = h => String(h).padStart(2,"0")+":00";
+const span = (a,b) => timeAt(a)+"–"+timeAt(b);
+function attendance(start,end) {
+  const a=Number(start.slice(0,2)), b=Number(end.slice(0,2));
+  if(!start || !end || timeAt(a)!==start || timeAt(b)!==end || a<14 || b>17 || a>=b)
+    throw Error("Scegli entrata e uscita tra le 14:00 e le 17:00, in ordine.");
+  const parts=[];
+  if(a>14) parts.push(span(14,a));
+  if(b<17) parts.push(span(b,17));
+  const leave=3-(b-a), range=parts.join(", ");
+  return {start,end,range,leave,label:leave?"Permesso "+range+" ("+leave+" h)":""};
+}
+function leaveInfo(v) {
+  const note=v.note||"";
+  const basic={start:v.start,end:v.end,note,leave:0,range:""};
+  if(v.status!=="Permesso")return basic;
+  const old=/(?:^|\n)Permesso (\d\d):00–(\d\d):00 \((\d+) h\)$/.exec(note);
+  if(old && v.start==="14:00" && v.end==="17:00" &&
+      +old[1]>=14 && +old[2]<=17 && +old[2]>+old[1] && +old[2]-+old[1]===+old[3]){
+    const a=+old[1],b=+old[2];
+    return {...basic,start:a===14?timeAt(b):v.start,end:b===17?timeAt(a):v.end,
+      range:span(a,b),leave:b-a,note:note.slice(0,old.index),split:a!==14&&b!==17||b-a===3};
+  }
+  try {
+    const actual=attendance(v.start,v.end);
+    if(v.planned===180 && actual.leave){
+      const suffix=actual.label;
+      return {...actual,note:note===suffix?"":note.endsWith("\n"+suffix)?note.slice(0,-suffix.length-1):note};
+    }
+  } catch { /* Turni storici fuori dalla fascia ordinaria. */ }
+  return basic;
+}
+function worked(v) {
+  if(!["Presente","Permesso"].includes(v.status))return 0;
+  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+  const x=leaveInfo(v);
+  return x.split ? 180-60*x.leave : minutes(x.end)-minutes(x.start);
+}
+function leaveMinutes(v) { return leaveInfo(v).leave*60; }
+function equivalentDay(heads) {
+  if(heads.length===1)return heads[0].value;
+  const v=heads[0]?.value;
+  if(!v || v.status!=="Permesso")return null;
+  const info=leaveInfo(v);
+  if(!info.leave)return null;
+  const fields=["day","site","status","start","end","planned","holiday"];
+  for(const {value:w} of heads.slice(1)){
+    if(!w || !fields.every(k=>w[k]===v[k]))return null;
+    const other=leaveInfo(w);
+    if(other.range!==info.range || other.leave!==info.leave || other.note!==info.note)return null;
+  }
+  return heads.map(x=>x.value).find(w=>w.note!==info.note)||v;
+}
+const leaveMarkup='<section data-cherry-leave hidden style="grid-template-columns:1fr 1fr;gap:12px;margin:12px 0"><label>Entrata<select aria-label="Entrata" style="width:100%"></select></label><label>Uscita<select aria-label="Uscita" style="width:100%"></select></label><output style="grid-column:1/-1;font-size:15px;line-height:1.4" aria-live="polite"></output></section>';
+function leaveFields(root,status,initial){
+  const box=root.querySelector("[data-cherry-leave]");
+  const [a,b]=box.querySelectorAll("select"),out=box.querySelector("output");
+  a.replaceChildren();
+  b.replaceChildren();
+  for(const h of [14,15,16])a.add(new Option(timeAt(h),timeAt(h)));
+  for(const h of [15,16,17])b.add(new Option(timeAt(h),timeAt(h)));
+  a.value=initial.split?"":initial.start||"14:00";
+  b.value=initial.split?"":initial.end||"17:00";
+  function refresh(){
+    const on=status.value==="Permesso";
+    box.hidden=!on;
+    box.style.display=on?"grid":"none";
+    a.required=b.required=on;
+    a.disabled=b.disabled=!on;
+    if(!on)return;
+    for(const opt of b.options)opt.disabled=opt.value<=a.value;
+    try{
+      const t=attendance(a.value,b.value);
+      out.textContent=(3-t.leave)+" h lavorate · "+(t.label||"Nessun permesso, salva come Presente");
+    }catch(e){out.textContent=initial.split?"Permesso già registrato: "+initial.range+". Seleziona un turno continuo solo per sostituirlo.":e.message}
+  }
+  a.onchange=()=>{if(b.value<=a.value)b.value=timeAt(parseInt(a.value,10)+1);refresh()};
+  b.onchange=refresh;
+  refresh();
+  return {refresh,apply(v){
+    if(v.status!=="Permesso")return;
+    const t=attendance(a.value,b.value);
+    Object.assign(v,{start:t.start,end:t.end,planned:180,status:t.leave?"Permesso":"Presente"});
+    v.note=[v.note,t.label].filter(Boolean).join("\n");
+    if(v.note.length>300){
+      const limit=300-t.label.length-1;
+      throw Error("Accorcia la nota a un massimo di "+limit+" caratteri per aggiungere il permesso.");
+    }
+  }};
+}
+function closeOnBackdrop(dialog) {
+  function outside(e) {
+    if(e.target!==dialog)return false;
+    const r=dialog.getBoundingClientRect();
+    return e.clientX<r.left || e.clientX>=r.right || e.clientY<r.top || e.clientY>=r.bottom;
+  }
+  let pressed=false;
+  dialog.onpointerdown=e=>{pressed=outside(e)};
+  dialog.onpointercancel=()=>{pressed=false};
+  dialog.onclick=e=>{
+    if(pressed && outside(e))dialog.close();
+    pressed=false;
+  };
+}
+
 const hours = (m) =>
   Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
 const shift = (day, n) => {
@@ -26,20 +146,16 @@ const dateLabel = (d) =>
   });
 const summary = (v) =>
   v
-    ? esc(
-        [
-          v.day,
-          v.site,
-          v.status,
-          v.start,
-          v.end,
-          hours(v.planned) + " previste",
-          v.holiday,
-          v.note,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      )
+    ? [
+        v.day,
+        v.site,
+        v.status,
+        v.start,
+        v.end,
+        hours(v.planned) + " previste",
+        v.holiday && "Festività: " + v.holiday,
+        v.note,
+      ].filter(Boolean).join(" · ")
     : "Eliminata";
 const states = [
   "Prevista",
@@ -94,7 +210,7 @@ class Register extends HTMLElement {
     section{margin:18px 0;gap:24px}strong{display:block;font-size:23px}
     .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
     .stats strong{font-size:clamp(18px,3vw,26px)}.stats div:first-child strong{color:#ffabc5}
-    .entry{display:grid;width:100%;grid-template-columns:95px 1fr 1.25fr 1fr 1fr 18px;gap:8px;align-items:center;text-align:left;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:12px;font-weight:450;background:#211e31;overflow-wrap:anywhere}
+    .entry{display:grid;width:100%;grid-template-columns:95px 1fr 1.25fr 1fr 18px;gap:8px;align-items:center;text-align:left;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:12px;font-weight:450;background:#211e31;overflow-wrap:anywhere}
     .entry:nth-child(odd){background:#252236}.entry:hover{background:#353048}.entry.today{box-shadow:inset 4px 0 #ffabc5}
     .entry small{grid-column:2/-1}.entry b{font-weight:600}.entry span:nth-child(2){color:#aaceff}
     .entry i{font-style:normal;color:#b6b0cc}.entry .s1,.entry .s2{color:#88e6bd}.entry .s3,.entry .s4,.entry .s5,.danger{color:#ffabc5}
@@ -106,7 +222,7 @@ class Register extends HTMLElement {
     input,textarea,select{display:block;width:100%;color:#fff;font-size:16px}input[type=month]{width:auto}
     form section{padding:0;margin:0;gap:10px}section label{flex:1;min-width:120px}footer{margin-top:16px;justify-content:flex-end}
     #status{margin-left:auto;font-size:12px}#status.ok{color:#88e6bd}.alert{border-left:3px solid #ffabc5;padding:12px;margin:12px 0}
-    @media(max-width:640px){main{padding:14px 10px 60px}.tabs button{padding:12px 8px;font-size:14px}.stats{grid-template-columns:1fr 1fr;padding-left:8px}.entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4),.entry span:nth-child(5){font-size:12px;color:#bdb6d2}.entry span:nth-child(6){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}header{gap:8px;padding:10px}#status{max-width:45%;text-align:right}nav{gap:6px}nav button,nav input{padding:9px 6px;font-size:14px}nav input{max-width:55%}}
+    @media(max-width:640px){main{padding:14px 10px 60px}.tabs button{padding:12px 8px;font-size:14px}.stats{grid-template-columns:1fr 1fr;padding-left:8px}.entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4){font-size:12px;color:#bdb6d2}.entry span:nth-child(5){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}header{gap:8px;padding:10px}#status{max-width:45%;text-align:right}nav{gap:6px}nav button,nav input{padding:9px 6px;font-size:14px}nav input{max-width:55%}}
     :host{container-type:inline-size}
     [hidden]{display:none!important}
     :host([card]){height:auto;overflow:visible;border-radius:var(--ha-card-border-radius,16px)}
@@ -124,7 +240,7 @@ class Register extends HTMLElement {
     .cal>small{font-size:12px;padding:4px 0}
     .cell{padding:8px;display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:4px;line-height:1.28;min-height:92px;border:1px solid transparent;background:#262237;color:#f4efff;position:relative}
     .cell b{font-size:16px}.cell span,.cell small{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit}
-    .cell small{font-weight:400;font-size:12px}.cell .time{margin-top:auto}
+    .cell small{font-weight:400;font-size:12px}.cell.permission small,.cell.done small{white-space:normal;overflow-wrap:anywhere;font-weight:600}
     .cell.blue{background:#183c50;color:#a6eaff}.cell.gold{background:#51351f;color:#ffdca5}
     .cell.leave{background:#43253a;color:#ffc2dc}.cell.rest,.cell.empty{background:#211e2c;color:#b9b2ca}
     .cell.empty{background:transparent;border:1px dashed #40394e}
@@ -134,14 +250,15 @@ class Register extends HTMLElement {
     .key{margin-top:12px;font-size:12px;color:#cfc7dd}
     .daytile{display:block;width:100%;text-align:left;padding:14px;overflow-wrap:anywhere}
     .daytile strong{color:#ffcbde}
+.cal .vacation,.entry.vacation,.book .vacation{background:#562638!important;color:#ffd2dd!important;border-color:#cf667f99!important}.cal .holiday,.entry.holiday,.book .holiday{background:#40191f!important;color:#ffbabb!important;border-color:#b74a5199!important}.cal .permission,.entry.permission,.book .permission{background:#723633!important;color:#ffe1d9!important;border-color:#e7887899!important}.entry.vacation .s3,.entry.holiday .s5,.entry.permission .s2{color:inherit}.cherryDocs{padding:14px 16px;margin:12px 0;border-radius:16px;background:#272338;color:#f9f2fa;font:inherit}.cherryDocs>h3{margin:0 0 14px;font-size:16px;font-weight:600}.cherryDocs p{font-size:15px;line-height:1.4;margin:8px 0}.cherryDocs .files{display:flex;flex-wrap:wrap;gap:8px}.cherryDocs .files a{flex:1;display:grid;place-items:center;min-height:44px;background:#413750;border:1px solid #aa91c866;border-radius:12px;text-align:center;text-decoration:none;padding:0 12px;color:#f8eaff;font-size:15px;font-weight:600}.cherryDocs .files a:first-child{background:#54364b;color:#ffe1ef}
     #error:empty{margin:0}#list{overflow-wrap:anywhere}
     @container(max-width:640px){
       .cal{gap:3px}.cell{min-height:68px;padding:6px 1px;text-align:center;gap:3px;border-radius:6px}
       .cell b{font-size:14px}.cell span{font-size:clamp(9px,2.7cqw,12px)}.cell small{font-size:10px}
-      .cell .time{display:none}.cell .short{display:block}.cell .long{display:none}
+      .cell .short{display:block}.cell .long{display:none}
       .stats{grid-template-columns:1fr 1fr}.bar{gap:4px}.bar button{padding:6px}
       #month{width:150px;font-size:14px}#add{font-size:13px}
-      .entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4),.entry span:nth-child(5){font-size:12px;color:#bdb6d2}.entry span:nth-child(6){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}
+      .entry{grid-template-columns:68px 1fr 1fr 12px;font-size:14px;gap:4px;padding:10px}.entry b{grid-row:1/3}.entry span:nth-child(4){font-size:12px;color:#bdb6d2}.entry span:nth-child(5){grid-column:4;grid-row:1/3}.entry small{font-size:12px}.legend{display:none}
     }
     @container(min-width:641px){.cell .short{display:none}}
     @container(max-width:355px){.bar #add{display:none}.modes button{padding:5px 7px;font-size:13px}.cell b{font-size:12px}.cell small{font-size:9px}}
@@ -178,6 +295,7 @@ class Register extends HTMLElement {
     <dialog><form><h2></h2><label>Data<input name="day" type="date" required></label>
     <section><label>Sede<input name="site" maxlength="60" list="sites"><datalist id="sites"></datalist></label><label>Stato<select name="status">${states.map((x) => "<option>" + x + "</option>").join("")}</select></label></section>
     <section><label>Entrata<input name="start" type="time"></label><label>Uscita<input name="end" type="time"></label></section>
+    ${leaveMarkup}
     <label>Ore previste<input name="planned" type="number" step="any" min="0" max="24" required></label>
     <label>Festività<input name="holiday" maxlength="100"></label>
     <label>Note<textarea name="note" maxlength="300"></textarea></label><p class="danger" role="alert"></p>
@@ -232,28 +350,43 @@ class Register extends HTMLElement {
         }),
     );
     const f = q("form").elements;
+    closeOnBackdrop(q("dialog"));
     f.status.onchange = () => {
       const rest = ["Riposo", "Festività"].includes(f.status.value);
       for (const field of [f.start, f.end, f.site]) field.required = !rest;
       for (const field of [f.start, f.end, f.planned]) field.disabled = rest;
       if (!rest) {
+        // Preserve explicit zero hours on existing shifts.
+        if (f.planned.value === "" || (!f.start.value && !f.end.value && f.planned.value === "0"))
+          f.planned.value = "3";
         f.start.value ||= "14:00";
         f.end.value ||= "17:00";
-        if (!Number(f.planned.value)) f.planned.value = "3";
       }
+      const permission=f.status.value==="Permesso";
+      for(const field of [f.planned,f.holiday]) {
+        field.parentElement.hidden=permission;
+        field.parentElement.style.display=permission?'none':'';
+      }
+      f.start.parentElement.parentElement.hidden=permission;
+      f.start.parentElement.parentElement.style.display=permission?"none":"";
+      for(const field of [f.start,f.end,f.planned]) field.disabled=rest||permission;
+      this.leave?.refresh();
     };
     q("form").onsubmit = (e) => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(e.target));
       v.site = v.site.trim();
       v.planned = Math.round(Number(v.planned || 0) * 60);
-      if (f.start.disabled) {
+      if (v.status === "Permesso") {
+        if(!v.site){q("form p").textContent="Seleziona la sede.";return;}
+      } else if (f.start.disabled) {
         v.start = v.end = "";
         v.site = "";
       } else if (v.start >= v.end || !v.site) {
         q("form p").textContent = "Verifica sede e orari di entrata e uscita.";
         return;
       }
+      try { this.leave.apply(v); } catch (error) { q("form p").textContent=error.message; return; }
       this.save(v);
     };
     q("#pair").onclick = () => {
@@ -278,6 +411,7 @@ class Register extends HTMLElement {
     };
   }
   set hass(h) {
+    calendarZone = h.config?.time_zone;
     this.h = h;
     if (this.isConnected && !this.timer) this.start();
   }
@@ -297,7 +431,7 @@ class Register extends HTMLElement {
   start() {
     this.load();
     this.timer = setInterval(() => {
-      if (!this.busy && !this.q("dialog").open) this.load();
+      if (!document.hidden && !this.busy && !this.q("dialog").open) this.load();
     }, 12000);
   }
   async load(extra = {}) {
@@ -317,11 +451,21 @@ class Register extends HTMLElement {
       const redraw =
         !this.data ||
         this.renderDate !== today() ||
-        JSON.stringify(data.rows) !== JSON.stringify(this.data.rows);
+        Object.keys(data.rows).length !== Object.keys(this.data.rows).length ||
+        Object.keys(data.rows).some(id => {
+          const prev=this.data.rows[id], next=data.rows[id];
+          return !prev || prev.length!==next.length || next.some((head,i)=>head.id!==prev[i].id);
+        });
       this.data = data;
+      if ((!this.kind || this.kind==="calendar") && !q(".cherryDocs")) {
+        const folder=data.document_folder || this.h.states?.["sensor.cherry_documenti"]?.state;
+        if (/^[A-Za-z0-9_-]{10,100}$/.test(folder||"")) {
+          q("#tools").insertAdjacentHTML("beforebegin",'<section class="cherryDocs"><h3>Documenti</h3><div class="files"><a href="FOLDER" target="_blank" rel="noopener noreferrer">Apri cartella Drive ↗</a></div><p>Per aggiungere un documento, scegli Nuovo o + in Drive e carica il file.</p></section>'.replaceAll("FOLDER","https://drive.google.com/drive/folders/"+folder));
+        }
+      }
       q("#error").textContent = "";
       q("#add").disabled = false;
-      q("details").hidden =
+      q("details:not([data-cr])").hidden =
         !!this.kind && this.kind !== "calendar" && this.kind !== "sync";
       q("#key").textContent = data.public;
       q("#off").hidden = !data.peer;
@@ -347,13 +491,14 @@ class Register extends HTMLElement {
     }
   }
   edit(row, versions, value = versions[0]?.value) {
+    if(blocked(value?.day || this.month))return;
     this.entry = { row, parents: versions.map((x) => x.id) };
     const q = this.q,
       f = q("form");
     f.reset();
     q("form p").textContent = "";
     q("h2").textContent = row ? "Modifica giornata" : "Nuova giornata";
-    const v = value || {
+    const v = equivalentDay(versions) || value || {
       day: today().startsWith(this.month) ? today() : this.month + "-01",
       status: "Prevista",
       start: "14:00",
@@ -372,12 +517,25 @@ class Register extends HTMLElement {
       f.elements[k].value = v[k] || "";
     f.elements.day.readOnly = !!row;
     f.elements.planned.value = v.planned / 60;
+    const info=leaveInfo(v);
+    f.elements.note.value=info.note;
+    if(v.status==="Permesso"){
+      f.elements.start.value="14:00";
+      f.elements.end.value="17:00";
+    }
+    if(this.data.convalida_automatica && row && versions.length===1 && v.status==="Prevista" && v.day<today() &&
+       v.planned>0 && !v.holiday &&
+       !this.data.exclusions?.some(p=>p.sede===v.site && p.dal<=v.day && v.day<=p.al))
+      f.elements.status.value="Presente";
+    this.leave=null;
     f.elements.status.onchange();
+    this.leave=leaveFields(f,f.elements.status,info);
     q("#delete").hidden = !row;
     q("dialog").showModal();
   }
   async save(value) {
     if (this.busy) return;
+    if (blocked(value?.day) || this.data.rows[this.entry.row]?.some(x=>blocked(x.value?.day))) return;
     this.busy = true;
     const entry = this.entry;
     if (await this.load({ save: { ...entry, value } })) {
@@ -388,7 +546,30 @@ class Register extends HTMLElement {
     this.busy = false;
   }
   openDay(day, v) {
-    if (v) this.edit(v.id, this.data.rows[v.id]);
+    if(blocked(day))return;
+    if (v) this.edit(v.id, this.data.rows[v.id],equivalentDay(this.data.rows[v.id]));
+    else if (Object.values(this.data.rows).some(a=>a.length>1&&a.some(h=>h.value?.day===day))) {
+      const row = Object.entries(this.data.rows).find(([,a])=>a.some(h=>h.value?.day===day));
+      const dlg=this.q("dialog");
+      const form=this.q("form");
+      const box=document.createElement("section");
+      box.style.cssText="display:grid;gap:12px;padding:14px";
+      box.textContent="Scegli la versione da modificare. Solo Salva conferma la scelta.";
+      form.hidden=true;form.style.display="none";
+      const clear=()=>{box.remove();form.hidden=false;form.style.display=""};
+      dlg.addEventListener("close",clear,{once:true});
+      for (const head of row[1]) {
+        const val=head.value;
+        if(!val)continue;
+        const btn=document.createElement("button");
+        btn.textContent=summary(val);
+        btn.onclick=()=>{dlg.close();clear();this.edit(row[0],row[1],val)};
+        box.append(btn);
+      }
+      const cancel=document.createElement("button");cancel.textContent="Annulla";
+      cancel.onclick=()=>dlg.close();box.append(cancel);
+      dlg.append(box);dlg.showModal();
+    }
     else {
       this.edit("", []);
       this.q("form").elements.day.value = day;
@@ -418,6 +599,9 @@ class Register extends HTMLElement {
             : i === 6
               ? "rest"
               : "leave");
+      if(v?.status==="Permesso")el.classList.add("permission");
+      if(v?.status==="Ferie")el.classList.add("vacation");
+      if(v?.status==="Festività")el.classList.add("holiday");
       if (this.only && !job) el.classList.add("muted");
       if (i === 1 || i === 2) el.classList.add("done");
       if (d === start)
@@ -426,26 +610,22 @@ class Register extends HTMLElement {
       el.dataset.day = d;
       const name = job ? v.site : v?.status || "＋",
         label = v
-          ? [v.site, v.status, v.holiday, v.start, v.end, v.note]
+          ? [v.site, calendarStatus(v), v.holiday]
               .filter(Boolean)
               .join(" · ")
           : "Nuova giornata";
       el.title = dateLabel(d) + " · " + label;
       el.setAttribute("aria-label", el.title);
-      const short = ["Prev.", "Fatta", "Perm.", "", "", "", ""][i] || "";
+      const short = i===2 ? calendarStatus(v) : ["Prev.", "Lavorato"][i] || "";
       el.innerHTML =
         "<b>" +
         Number(d.slice(-2)) +
         "</b><span>" +
         esc(name) +
         '</span><small class="long">' +
-        esc(job ? v.status : v?.holiday || v?.site || "") +
+        esc(job ? calendarStatus(v) : v?.holiday || v?.site || "") +
         '</small><small class="short">' +
-        esc(short) +
-        "</small>" +
-        (job
-          ? '<small class="time">' + esc(v.start + "–" + v.end) + "</small>"
-          : "");
+        esc(short) + "</small>";
       el.onclick = () => this.openDay(d, v);
       cal.append(el);
     }
@@ -518,8 +698,8 @@ class Register extends HTMLElement {
     const list = this.q("#list"),
       all = Object.entries(this.data.rows);
     const rows = all
-      .filter(([, a]) => a.length === 1)
-      .map(([id, a]) => ({ ...a[0].value, id }))
+      .filter(([, a]) => equivalentDay(a))
+      .map(([id, a]) => ({ ...equivalentDay(a), id }))
       .sort((a, b) => a.day.localeCompare(b.day));
     const sites = [...new Set(rows.map((v) => v.site).filter(Boolean))].sort();
     this.q("#sites").innerHTML = sites
@@ -533,10 +713,10 @@ class Register extends HTMLElement {
     list.innerHTML = "";
     this.exportRows = rows;
     if (this.kind === "sync") {
-      q("details").open = true;
+      q("details:not([data-cr])").open = true;
       return;
     }
-    for (const [id, a] of all.filter(([, a]) => a.length > 1)) {
+    for (const [id, a] of all.filter(([, a]) => a.length > 1 && !equivalentDay(a))) {
       const box = document.createElement("article");
       box.className = "alert";
       box.innerHTML = "<b>Conflitto · giornata esclusa dai totali</b>";
@@ -544,8 +724,9 @@ class Register extends HTMLElement {
         const line = document.createElement("div");
         line.className = "line";
         line.innerHTML =
-          "<div>" + summary(x.value) + "</div><button>Mantieni</button>";
+          "<div>" + esc(summary(x.value)) + "</div><button>Mantieni</button>";
         line.querySelector("button").onclick = () => {
+          if (a.some(head=>blocked(head.value?.day))) return;
           if (confirm("Confermare questa versione?")) {
             this.entry = { row: id, parents: a.map((y) => y.id) };
             this.save(x.value);
@@ -570,7 +751,7 @@ class Register extends HTMLElement {
         "</strong>" +
         (v
           ? esc(
-              [v.status, v.start && v.start + "–" + v.end, v.note]
+              [calendarStatus(v), leaveInfo(v).note]
                 .filter(Boolean)
                 .join(" · "),
             )
@@ -581,6 +762,7 @@ class Register extends HTMLElement {
     }
     const stats = [
       ["Ore lavorate", hours(t.worked)],
+      ["Ore di permesso", hours(scope.reduce((n,v)=>n+leaveMinutes(v),0))],
       ["Ore previste", hours(t.planned)],
       ["Ferie", t.leave + " gg"],
       ["Assenze", t.absent + " gg"],
@@ -627,12 +809,12 @@ class Register extends HTMLElement {
       }
       block.insertAdjacentHTML(
         "beforeend",
-        '<div class="entry legend"><b>Giorno</b><span>Sede</span><i>Stato</i><span>Orario</span><span>Ore effettive</span></div>',
+        '<div class="entry legend"><b>Giorno</b><span>Sede</span><i>Stato</i><span>Ore effettive</span></div>',
       );
       for (const v of visible) {
         const el = document.createElement("button");
-        el.className = "entry" + (v.day === today() ? " today" : "");
-        const note = [v.holiday, v.note].filter(Boolean).map(esc).join(" · ");
+        el.className = "entry" + (v.status==="Permesso"?" permission":"") + (v.status==="Ferie"?" vacation":v.status==="Festività"?" holiday":"") + (v.day === today() ? " today" : "");
+        const note = [v.holiday, leaveInfo(v).note].filter(Boolean).map(esc).join(" · ");
         el.innerHTML =
           "<b>" +
           ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"][weekday(v.day)] +
@@ -643,14 +825,12 @@ class Register extends HTMLElement {
           '</span><i class="s' +
           states.indexOf(v.status) +
           '">' +
-          esc(v.status) +
+          esc(calendarStatus(v)) +
           "</i><span>" +
-          (v.start ? esc(v.start + "–" + v.end) : "—") +
-          "</span><span>" +
           hours(worked(v)) +
           "</span><span>›</span>" +
           (note ? "<small>" + note + "</small>" : "");
-        el.onclick = () => this.edit(v.id, this.data.rows[v.id]);
+        el.onclick = () => this.openDay(v.day, v);
         block.append(el);
       }
     } else {
@@ -753,7 +933,7 @@ for (const [suffix, label, description, tab] of cards) {
       this.only = config.only_shifts === true;
       this.q("header span").textContent = config.title ?? label;
       if (this.data)
-        this.q("details").hidden = !["sync", "calendar"].includes(this.kind);
+        this.q("details:not([data-cr])").hidden = !["sync", "calendar"].includes(this.kind);
       this.draw();
     }
     getCardSize() {

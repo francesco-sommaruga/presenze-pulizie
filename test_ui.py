@@ -16,6 +16,7 @@ with sync_playwright() as pw:
     const data={public:'abc',peer:'',rows:{}};
     for (const v of values)data.rows[v.day]=[{value:v,id:v.day}];
     document.querySelector('presenze-pulizie').hass={callWS:async ({save})=>{
+    if(save) window.lastSaved = save.value;
     if(save){if(save.value)data.rows[save.value.day]=[{value:save.value,id:'1'}];else delete data.rows[save.row]}
     return structuredClone(data)}}}""",
         values,
@@ -39,6 +40,44 @@ with sync_playwright() as pw:
         page.get_by_text("Riepilogo", exact=True).click()
         assert "759 h" in page.locator("#list").inner_text()
         page.get_by_text("Calendario", exact=True).click()
+    page.clock.set_fixed_time("2027-03-15T12:00:00Z")
+    for enabled, day, planned, holiday, expected in [
+        (False, "2027-03-14", 180, "", "Prevista"),
+        (True, "2027-03-14", 180, "", "Presente"),
+        (True, "2027-03-14", 0, "", "Prevista"),
+        (True, "2027-03-14", 180, "Festività", "Prevista"),
+        (True, "2027-03-15", 180, "", "Prevista"),
+    ]:
+        page.evaluate(
+            """([enabled, value]) => {
+                const panel = document.querySelector('presenze-pulizie');
+                panel.data.convalida_automatica = enabled;
+                panel.edit(value.day, [{id: 'test', value}]);
+            }""",
+            [enabled, dict(day=day, planned=planned, holiday=holiday, status="Prevista",
+                 site="Sede A", start="14:00", end="17:00", note="")],
+        )
+        assert page.locator("[name=status]").input_value() == expected
+        if not enabled or planned == 0:
+            page.locator("[name=note]").fill("Solo una nota")
+            page.get_by_text("Salva", exact=True).click()
+            page.locator("dialog").wait_for(state="hidden")
+            saved = page.evaluate("window.lastSaved")
+            assert saved["planned"] == planned and saved["status"] == "Prevista", saved
+        else:
+            page.keyboard.press("Escape")
+    page.evaluate("""() => {
+        const panel = document.querySelector('presenze-pulizie');
+        const day = '2027-03-13';
+        const base = {day, site:'Sede A', status:'Prevista', start:'14:00', end:'17:00', planned:180, holiday:'', note:''};
+        panel.data.rows[day] = [base, {...base, planned:120}, {...base, holiday:'Festa locale'}]
+            .map((value, id) => ({value, id}));
+        panel.openDay(day);
+    }""")
+    choices = page.locator("dialog > section button").all_text_contents()
+    assert "3 h previste" in choices[0] and "2 h previste" in choices[1], choices
+    assert len(set(choices[:3])) == 3 and "Festa locale" in choices[2], choices
+    page.keyboard.press("Escape")
     month("2028-04")
     page.locator("#agenda").click()
     page.locator("#add").click()
@@ -46,17 +85,28 @@ with sync_playwright() as pw:
         ("site", "Sede A"),
         ("start", "09:00"),
         ("end", "11:30"),
-        ("note", "<i>test</i>"),
+        ("note", "a" * 299),
     ]:
         page.locator("[name=" + k + "]").fill(v)
-    page.locator("select").select_option("Permesso")
+    page.locator("[name=status]").select_option("Permesso")
+    page.locator('[aria-label="Entrata"]').select_option("14:00")
+    page.locator('[aria-label="Uscita"]').select_option("16:00")
     page.get_by_text("Salva").click()
+    note = page.locator("[name=note]")
+    assert note.is_visible() and note.input_value() == "a" * 299
+    assert "nota" in page.locator("form p").inner_text().lower()
+    note.fill("<i>test</i>")
+    page.get_by_text("Salva").click()
+    assert page.evaluate("window.lastSaved.note") == "<i>test</i>\nPermesso 16:00–17:00 (1 h)"
     assert (
-        "2 h 30 min" in page.locator("#list").inner_text()
+        "P1 - 16-17" in page.locator("#list").inner_text()
         and not page.locator("i i").count()
     )
     page.locator("button.entry").click()
-    page.locator("select").select_option("Ferie")
+    for label, hours in [("Entrata", [14, 15, 16]), ("Uscita", [15, 16, 17])]:
+        options = page.locator(f'[aria-label="{label}"] option')
+        assert options.all_text_contents() == [f"{h}:00" for h in hours]
+    page.locator("[name=status]").select_option("Ferie")
     page.get_by_text("Salva").click()
     assert "1 gg" in page.locator("#list").inner_text()
     assert page.evaluate("document.querySelector('presenze-pulizie').scrollWidth<=375")
@@ -97,7 +147,7 @@ with sync_playwright() as pw:
     card.locator("[data-day='2028-02-29']").click()
     assert card.locator("[name=day]").input_value() == "2028-02-29"
     card.locator("[name=site]").fill("Test")
-    card.locator("select").select_option("Presente")
+    card.locator("[name=status]").select_option("Presente")
     page.locator("cherry-summary #month").evaluate(
         "(el)=>{el.value='2028-02';el.dispatchEvent(new Event('change'))}"
     )
