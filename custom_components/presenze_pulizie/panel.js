@@ -431,7 +431,7 @@ class Register extends HTMLElement {
       if ((!this.kind || this.kind==="calendar") && !q(".cherryDocs")) {
         const folder=data.document_folder || this.h.states?.["sensor.cherry_documenti"]?.state;
         if (/^[A-Za-z0-9_-]{10,100}$/.test(folder||"")) {
-          q("#tools").insertAdjacentHTML("beforebegin",'<section class="cherryDocs"><h3>Documenti</h3><div class="files"><a href="FOLDER" target="_blank" rel="noopener noreferrer">Carica su Drive ↗</a><a href="FOLDER" target="_blank" rel="noopener noreferrer">Apri cartella ↗</a></div><p>Per caricare usa Nuovo o + nella cartella. Se Google richiede l’accesso, apri la cartella.</p><details data-cr="docs"><summary>Consulta documenti</summary><iframe title="File della cartella Cherry" loading="lazy" referrerpolicy="no-referrer" style="border:0;border-radius:12px;width:100%;height:280px;background:white" src="https://drive.google.com/embeddedfolderview?id=FOLDERID#list"></iframe></details></section>'.replaceAll("FOLDERID",folder).replaceAll("FOLDER","https://drive.google.com/drive/folders/"+folder));
+          q("#tools").insertAdjacentHTML("beforebegin",'<section class="cherryDocs"><h3>Documenti</h3><div class="files"><a href="FOLDER" target="_blank" rel="noopener noreferrer">Apri cartella Drive ↗</a></div><p>Per aggiungere un documento, scegli Nuovo o + in Drive e carica il file.</p></section>'.replaceAll("FOLDER","https://drive.google.com/drive/folders/"+folder));
         }
       }
       q("#error").textContent = "";
@@ -514,6 +514,28 @@ class Register extends HTMLElement {
   }
   openDay(day, v) {
     if (v) this.edit(v.id, this.data.rows[v.id],equivalentDay(this.data.rows[v.id]));
+    else if (Object.values(this.data.rows).some(a=>a.length>1&&a.some(h=>h.value?.day===day))) {
+      const row = Object.entries(this.data.rows).find(([,a])=>a.some(h=>h.value?.day===day));
+      const dlg=this.q("dialog");
+      const form=this.q("form");
+      const box=document.createElement("section");
+      box.style.cssText="display:grid;gap:12px;padding:14px";
+      box.textContent="Scegli la versione da modificare. Solo Salva conferma la scelta.";
+      form.hidden=true;form.style.display="none";
+      const clear=()=>{box.remove();form.hidden=false;form.style.display=""};
+      dlg.addEventListener("close",clear,{once:true});
+      for (const head of row[1]) {
+        const val=head.value;
+        if(!val)continue;
+        const btn=document.createElement("button");
+        btn.textContent=[val.site,val.status,val.start,val.end,val.note].filter(Boolean).join(" · ");
+        btn.onclick=()=>{dlg.close();clear();this.edit(row[0],row[1],val)};
+        box.append(btn);
+      }
+      const cancel=document.createElement("button");cancel.textContent="Annulla";
+      cancel.onclick=()=>dlg.close();box.append(cancel);
+      dlg.append(box);dlg.showModal();
+    }
     else {
       this.edit("", []);
       this.q("form").elements.day.value = day;
