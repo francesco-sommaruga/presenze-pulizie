@@ -7,6 +7,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
+from .calendar_rules import check_open, finish_days
 from .ledger import Ledger
 from .sync import Sync
 
@@ -27,6 +29,7 @@ CONFIG_SCHEMA = vol.Schema(
     {
         vol.Required(DOMAIN): {
             vol.Optional("pannello", default=True): bool,
+            vol.Optional("convalida_automatica", default=False): bool,
             vol.Optional("cartella_documenti"): vol.Match(r"^[A-Za-z0-9_-]{10,100}$"),
             vol.Required("ip_locale"): vol.All(str, private_ip),
             vol.Required("ip_remoto"): vol.All(str, private_ip),
@@ -67,7 +70,10 @@ async def async_setup(hass, config):
                     sync.error = ""
                 elif "save" in msg:
                     s = msg["save"]
-                    await run(db.write, s["row"], s["parents"], s["value"])
+                    value = check_open(
+                        await run(db.rows), s["row"], s["value"], dt_util.now().date().isoformat()
+                    )
+                    await run(db.write, s["row"], s["parents"], value)
                 result = dict(
                     added=added,
                     document_folder=config[DOMAIN].get("cartella_documenti"),
@@ -93,7 +99,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(url, str(Path(__file__).with_name("panel.js")), False)]
     )
-    module = url + "?v=2.1.3"
+    module = url + "?v=2.2.0"
     frontend.add_extra_js_url(hass, module)
     if config[DOMAIN].get("pannello", True):
         await panel_custom.async_register_panel(
@@ -106,8 +112,27 @@ async def async_setup(hass, config):
             require_admin=True,
         )
 
+    # Only the designated node creates attendance revisions. Reuse the sync timer.
+    checked = None
+    revision = None
+
     async def tick(now):
+        nonlocal checked, revision
         await sync.poll()
+        if not config[DOMAIN]["convalida_automatica"]:
+            return
+        async with sync.lock:
+            day = dt_util.now().date()
+            stamp = day.isoformat()
+            if stamp == checked and revision == len(db.events):
+                return
+            yesterday = (day - timedelta(days=1)).isoformat()
+            rollover = yesterday if day.day == 1 and checked == yesterday else None
+            rows = await run(db.rows)
+            done = await run(finish_days, db, rows, stamp, rollover)
+            checked, revision = stamp, len(db.events)
+        if done:
+            await sync.poll()
 
     cancel = async_track_time_interval(hass, tick, timedelta(seconds=30))
 
@@ -116,5 +141,5 @@ async def async_setup(hass, config):
         await sync.close()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop)
-    hass.async_create_task(sync.poll())
+    hass.async_create_task(tick(None))
     return True

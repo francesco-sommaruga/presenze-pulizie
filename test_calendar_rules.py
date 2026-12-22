@@ -1,0 +1,23 @@
+"""Run with python test_calendar_rules.py, without importing Home Assistant."""
+import runpy
+from pathlib import Path
+
+scope = runpy.run_path(str(Path(__file__).parent / "custom_components/presenze_pulizie/calendar_rules.py"))
+finish,guard=scope['finish_days'],scope['check_open']
+class Fake:
+    def write(self,k,p,v):
+        assert v['status']=='Presente'
+        assert p==[k]
+days=['2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06','2026-12-07','2026-12-08','2026-12-22','2026-12-23','2026-12-31','2027-01-01']
+rows={d:[dict(value=dict(day=d,status=st,planned=180),id=d)] for d,st in zip(days,['Prevista','Prevista','Ferie','Riposo','Assente','Permesso','Festività','Presente','Prevista']+['Prevista']*4)}
+rows[days[8]]*=2
+assert finish(Fake(),rows,days[9],None)==[days[1]]
+assert finish(Fake(),rows,days[-1],None)==[]
+assert finish(Fake(),rows,days[-1],days[-2])==[days[-2]]
+for d,v in [(days[0],None),(days[0],dict(day=days[2])),('',dict(day=days[0]))]:
+    try:guard(rows,d,v,days[9])
+    except ValueError:pass
+    else:raise AssertionError
+for st in ['Ferie','Permesso','Assente','Prevista']:
+    assert guard(rows,days[1],dict(day=days[1],status=st),days[9])['status']==('Presente' if st=='Prevista' else st)
+print('OK')

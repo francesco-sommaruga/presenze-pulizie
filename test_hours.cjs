@@ -53,3 +53,12 @@ test("Un tocco esterno annulla solo se iniziato fuori",()=>{
   assert.equal(closed,0);
   dialog.onpointerdown(event(5));dialog.onclick(event(5));assert.equal(closed,1);
 });
+
+test("Calendario compatto, permessi e mesi chiusi",()=>{
+  assert.equal(env.calendarStatus({...shift,status:"Presente"}),"Lavorato");
+  assert.equal(env.calendarStatus({...shift,end:"16:00"}),"P1 - 16-17");
+  assert.equal(env.calendarStatus({...shift,end:"15:00"}),"P2 - 15-17");
+  assert.equal(env.calendarStatus({...shift,start:"15:00",end:"16:00"}),"P2 - 14-15, 16-17");
+  assert.equal(env.isClosed("2026-12-31","2027-01-01"),true);
+  assert.equal(env.isClosed("2027-01-01","2027-01-02"),false);
+});

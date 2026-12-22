@@ -2,11 +2,15 @@
 
 Registro giornaliero per due case in Home Assistant. Ogni nodo conserva una copia SQLite locale e può lavorare anche quando l’altro è spento. Il pannello è riservato agli amministratori. La versione 2 gestisce esclusivamente le presenze.
 
-## Aggiornamento rapido per chi ha già la versione 2.1.1
+## Aggiornamento a 2.2.0
 
-Per provare solo la nuova interfaccia salva una copia di `/config/custom_components/presenze_pulizie/panel.js` e sostituisci quel solo file con il corrispondente di questo ramo. Ricarica la pagina senza cache o riapri la app. Stessa operazione su entrambi i nodi. Mantieni database, chiavi, impostazioni NetBird ed eventuali personalizzazioni locali. Per tornare indietro ripristina la copia del file.
+Fai un backup e aggiorna la cartella `custom_components/presenze_pulizie` su entrambe le case. Riavvia Home Assistant Core su ciascun nodo. Mantieni database, chiavi e impostazioni NetBird. Se hai personalizzato il componente, integra le modifiche a `__init__.py` e copia anche `calendar_rules.py`.
 
-Per attivare anche Documenti in un’installazione standard, aggiorna il componente completo, configura `cartella_documenti` come indicato sotto e riavvia Core. Il solo aggiornamento grafico non richiede queste operazioni. Se hai modificato `__init__.py` localmente, integra le modifiche senza sovrascriverlo.
+### Convalida dei turni
+
+Aggiungi `convalida_automatica: true` nel blocco YAML `presenze_pulizie:` su **una sola casa**. Se una casa convalida già i turni con un modulo locale, lascia disattivata questa opzione su entrambe. Il nodo che convalida invia le conferme tramite la sincronizzazione esistente. L’altra casa deve solo riceverle.
+
+La convalida conta i turni previsti dei giorni passati del mese corrente come lavorati e conserva gli orari. Non tocca le eccezioni o le giornate in conflitto. L’ultimo giorno viene chiuso al cambio del mese se il nodo è in funzione. Se il nodo era spento, controlla il consuntivo prima di emettere il cedolino. Le correzioni del mese corrente aggiornano i totali. Le giornate dei mesi precedenti sono consultabili. Il blocco dipende dal mese del calendario di Home Assistant e non verifica l’emissione effettiva del cedolino. La sincronizzazione può ancora ricevere revisioni remote.
 
 ## Installazione da Marketplace
 
@@ -74,11 +78,11 @@ Aggiorna entrambi i nodi prima di sincronizzarli. Il protocollo 2 richiede la st
 
 ### Convalida e documenti
 
-Tocca un giorno direttamente nel calendario o nell’elenco. Per chiudere senza salvare tocca fuori dal riquadro o scegli Annulla. Aprendo un turno previsto di oggi o del passato si propone **Presente**. Solo **Salva** lo conferma. Si può scegliere un altro stato oppure annullare. I turni futuri restano previsti. Permessi, ferie e festivi hanno etichette diverse e tre sfumature di rosso. Due versioni identiche salvo la nota automatica di permesso vengono conteggiate una volta sola. Al salvataggio si consolidano le revisioni. Le differenze sostanziali rimangono da risolvere.
+Tocca un giorno direttamente nel calendario o nell’elenco. Per chiudere senza salvare tocca fuori dal riquadro o scegli Annulla. I turni ordinari non mostrano orari. Un permesso di un’ora appare come **P1 - 16-17** e uno di due ore come **P2 - 15-17**. Il modulo permette di correggere la giornata del mese in corso. Si può scegliere un altro stato oppure annullare. I turni futuri restano previsti. Permessi, ferie e festivi hanno etichette diverse e tre sfumature di rosso. Due versioni identiche salvo la nota automatica di permesso vengono conteggiate una volta sola. Al salvataggio si consolidano le revisioni. Le differenze sostanziali rimangono da risolvere.
 
 Per visualizzare la sezione Documenti aggiungi `cartella_documenti: !secret cherry_folder_id` dentro `presenze_pulizie:` su ogni nodo interessato. Usa soltanto l’identificativo della cartella Drive. I permessi si gestiscono su Google Drive. Il pulsante apre Drive per scegliere Nuovo o + e caricare i file. Apri cartella usa la sessione Google di Drive e mantiene i file privati. Il calendario funziona anche con `pannello: false`. Per eventuali versioni discordanti tocca la data e scegli quale modificare prima di salvare. Questo non abilita la scrittura automatica in un file Excel.
 
-Test dei permessi: `node --test test_hours.cjs`.
+Esegui `node --test test_hours.cjs` e `python test_calendar_rules.py` per verificare permessi e mesi chiusi.
 
 ## Sincronizzazione privata
 

@@ -49,14 +49,16 @@ with sync_playwright() as pw:
         ("note", "<i>test</i>"),
     ]:
         page.locator("[name=" + k + "]").fill(v)
-    page.locator("select").select_option("Permesso")
+    page.locator("[name=status]").select_option("Permesso")
+    page.locator('[aria-label="Entrata"]').select_option("14:00")
+    page.locator('[aria-label="Uscita"]').select_option("16:00")
     page.get_by_text("Salva").click()
     assert (
-        "2 h 30 min" in page.locator("#list").inner_text()
+        "P1 - 16-17" in page.locator("#list").inner_text()
         and not page.locator("i i").count()
     )
     page.locator("button.entry").click()
-    page.locator("select").select_option("Ferie")
+    page.locator("[name=status]").select_option("Ferie")
     page.get_by_text("Salva").click()
     assert "1 gg" in page.locator("#list").inner_text()
     assert page.evaluate("document.querySelector('presenze-pulizie').scrollWidth<=375")
@@ -97,7 +99,7 @@ with sync_playwright() as pw:
     card.locator("[data-day='2028-02-29']").click()
     assert card.locator("[name=day]").input_value() == "2028-02-29"
     card.locator("[name=site]").fill("Test")
-    card.locator("select").select_option("Presente")
+    card.locator("[name=status]").select_option("Presente")
     page.locator("cherry-summary #month").evaluate(
         "(el)=>{el.value='2028-02';el.dispatchEvent(new Event('change'))}"
     )
