@@ -56,6 +56,7 @@ CONFIG_SCHEMA = vol.Schema(
 
 
 async def async_setup(hass, config):
+    auto_confirm = config[DOMAIN]["convalida_automatica"]
     periods = config[DOMAIN]["esclusioni_convalida"]
     ip = config[DOMAIN]["ip_locale"]
     peer = config[DOMAIN]["ip_remoto"]
@@ -88,11 +89,13 @@ async def async_setup(hass, config):
                 elif "save" in msg:
                     s = msg["save"]
                     value = check_open(
-                        await run(db.rows), s["row"], s["value"], dt_util.now().date().isoformat(), periods
+                        await run(db.rows), s["row"], s["value"], dt_util.now().date().isoformat(), periods,
+                        auto_confirm=auto_confirm,
                     )
                     await run(db.write, s["row"], s["parents"], value)
                 result = dict(
                     added=added,
+                    convalida_automatica=auto_confirm,
                     exclusions=periods,
                     document_folder=config[DOMAIN].get("cartella_documenti"),
                     rows=await run(db.rows),
@@ -137,7 +140,7 @@ async def async_setup(hass, config):
     async def tick(now):
         nonlocal checked, revision
         await sync.poll()
-        if not config[DOMAIN]["convalida_automatica"]:
+        if not auto_confirm:
             return
         async with sync.lock:
             day = dt_util.now().date()

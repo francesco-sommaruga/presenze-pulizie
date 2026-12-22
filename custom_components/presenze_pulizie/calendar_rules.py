@@ -18,12 +18,12 @@ def eligible(value, periods):
     )
 
 
-def check_open(rows, row, value, today, periods=()):
+def check_open(rows, row, value, today, periods=(), *, auto_confirm=False):
     # Check both dates, including deletes and attempts to move a closed day.
     values = [head["value"] for head in rows.get(row, [])] + [value]
     if any(v and v["day"][:7] < today[:7] for v in values):
         raise ValueError(MONTH_CLOSED)
-    if value and value["day"] < today and eligible(value, periods):
+    if auto_confirm and value and value["day"] < today and eligible(value, periods):
         return dict(value, status="Presente")
     return value
 

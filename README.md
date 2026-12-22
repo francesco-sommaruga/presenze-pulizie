@@ -10,6 +10,8 @@ Fai un backup e aggiorna la cartella `custom_components/presenze_pulizie` su ent
 
 Aggiungi `convalida_automatica: true` nel blocco YAML `presenze_pulizie:` su **una sola casa**. Se una casa convalida già i turni con un modulo locale, lascia disattivata questa opzione su entrambe. Il nodo che convalida invia le conferme tramite la sincronizzazione esistente. L’altra casa deve solo riceverle.
 
+Sul nodo con `convalida_automatica: false`, modificare una nota lascia il turno nello stato `Prevista`. È sempre possibile confermare manualmente un turno del mese aperto. Il blocco dei mesi chiusi vale su entrambi i nodi.
+
 La convalida conta i turni previsti dei giorni passati del mese corrente come lavorati e conserva gli orari. Non tocca le eccezioni o le giornate in conflitto. L’ultimo giorno viene chiuso al cambio del mese se il nodo è in funzione. Se il nodo era spento, controlla il consuntivo prima di emettere il cedolino. Le correzioni del mese corrente aggiornano i totali. Le giornate dei mesi precedenti sono consultabili. Il blocco dipende dal mese del calendario di Home Assistant e non verifica l’emissione effettiva del cedolino. La sincronizzazione può ancora ricevere revisioni remote.
 
 ### Escludere turni dalla convalida

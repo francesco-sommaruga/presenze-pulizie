@@ -109,7 +109,10 @@ function leaveFields(root,status,initial){
     const t=attendance(a.value,b.value);
     Object.assign(v,{start:t.start,end:t.end,planned:180,status:t.leave?"Permesso":"Presente"});
     v.note=[v.note,t.label].filter(Boolean).join("\n");
-    if(v.note.length>300)throw Error("La nota è troppo lunga per aggiungere il permesso.");
+    if(v.note.length>300){
+      const limit=300-t.label.length-1;
+      throw Error("Accorcia la nota a un massimo di "+limit+" caratteri per aggiungere il permesso.");
+    }
   }};
 }
 function closeOnBackdrop(dialog) {
@@ -143,20 +146,16 @@ const dateLabel = (d) =>
   });
 const summary = (v) =>
   v
-    ? esc(
-        [
-          v.day,
-          v.site,
-          v.status,
-          v.start,
-          v.end,
-          hours(v.planned) + " previste",
-          v.holiday,
-          v.note,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      )
+    ? [
+        v.day,
+        v.site,
+        v.status,
+        v.start,
+        v.end,
+        hours(v.planned) + " previste",
+        v.holiday && "Festività: " + v.holiday,
+        v.note,
+      ].filter(Boolean).join(" · ")
     : "Eliminata";
 const states = [
   "Prevista",
@@ -364,7 +363,7 @@ class Register extends HTMLElement {
         f.end.value ||= "17:00";
       }
       const permission=f.status.value==="Permesso";
-      for(const field of [f.planned,f.holiday,f.note]) {
+      for(const field of [f.planned,f.holiday]) {
         field.parentElement.hidden=permission;
         field.parentElement.style.display=permission?'none':'';
       }
@@ -524,7 +523,7 @@ class Register extends HTMLElement {
       f.elements.start.value="14:00";
       f.elements.end.value="17:00";
     }
-    if(row && versions.length===1 && v.status==="Prevista" && v.day<today() &&
+    if(this.data.convalida_automatica && row && versions.length===1 && v.status==="Prevista" && v.day<today() &&
        v.planned>0 && !v.holiday &&
        !this.data.exclusions?.some(p=>p.sede===v.site && p.dal<=v.day && v.day<=p.al))
       f.elements.status.value="Presente";
@@ -563,7 +562,7 @@ class Register extends HTMLElement {
         const val=head.value;
         if(!val)continue;
         const btn=document.createElement("button");
-        btn.textContent=[val.site,val.status,val.start,val.end,val.note].filter(Boolean).join(" · ");
+        btn.textContent=summary(val);
         btn.onclick=()=>{dlg.close();clear();this.edit(row[0],row[1],val)};
         box.append(btn);
       }
@@ -725,7 +724,7 @@ class Register extends HTMLElement {
         const line = document.createElement("div");
         line.className = "line";
         line.innerHTML =
-          "<div>" + summary(x.value) + "</div><button>Mantieni</button>";
+          "<div>" + esc(summary(x.value)) + "</div><button>Mantieni</button>";
         line.querySelector("button").onclick = () => {
           if (a.some(head=>blocked(head.value?.day))) return;
           if (confirm("Confermare questa versione?")) {
