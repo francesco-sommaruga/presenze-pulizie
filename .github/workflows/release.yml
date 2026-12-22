@@ -1,0 +1,72 @@
+name: Release Marketplace
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release-marketplace
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verifica merge e versione
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          pulls=$(gh api "$repo/commits/$GITHUB_SHA/pulls")
+          if ! jq -e --arg sha "$GITHUB_SHA" 'any(.[]; .merged_at and .base.ref == "main" and .merge_commit_sha == $sha)' <<< "$pulls" >/dev/null; then
+            echo "Commit senza PR unita a main, pubblicazione saltata."
+            exit 0
+          fi
+
+          version=$(jq -er '.version' custom_components/presenze_pulizie/manifest.json)
+          latest=$(gh api "$repo/releases/latest" --jq .tag_name)
+          numeric='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$version" =~ $numeric && "${latest#v}" =~ $numeric ]]
+          if dpkg --compare-versions "$version" le "${latest#v}"; then
+            echo "Versione $version già pubblicata o superata da $latest."
+            exit 0
+          fi
+          tags=$(gh api "$repo/git/matching-refs/tags/v$version")
+          if jq -e --arg ref "refs/tags/v$version" 'any(.[]; .ref == $ref)' <<< "$tags" >/dev/null; then
+            echo "::error::Tag v$version esistente. Verifica tag e release prima di riprovare."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verifica calendario e calcolo delle ore
+        if: steps.check.outputs.version != ''
+        run: |
+          python3 test_calendar_rules.py
+          node --test test_hours.cjs
+
+      - name: Pubblica release e archivio
+        if: steps.check.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="presenze-pulizie-$VERSION.zip"
+          git archive -o "$archive" "$GITHUB_SHA" README.md convert.py custom_components examples hacs.json
+          notes=".github/releases/v$VERSION.md"
+          options=(--generate-notes)
+          if [[ -s "$notes" ]]; then
+            options=(--notes-file "$notes")
+          fi
+          gh release create "v$VERSION" "$archive" --target "$GITHUB_SHA" \
+            --title "Cherry $VERSION" "${options[@]}"
