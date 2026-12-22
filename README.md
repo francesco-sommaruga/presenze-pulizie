@@ -2,7 +2,7 @@
 
 Registro giornaliero per due case in Home Assistant. Ogni nodo conserva una copia SQLite locale e può lavorare anche quando l’altro è spento. Il pannello è riservato agli amministratori. La versione 2 gestisce esclusivamente le presenze.
 
-## Aggiornamento a 2.2.0
+## Aggiornamento a 2.2.1
 
 Fai un backup e aggiorna la cartella `custom_components/presenze_pulizie` su entrambe le case. Riavvia Home Assistant Core su ciascun nodo. Mantieni database, chiavi e impostazioni NetBird. Se hai personalizzato il componente, integra le modifiche a `__init__.py` e copia anche `calendar_rules.py`.
 
@@ -11,6 +11,17 @@ Fai un backup e aggiorna la cartella `custom_components/presenze_pulizie` su ent
 Aggiungi `convalida_automatica: true` nel blocco YAML `presenze_pulizie:` su **una sola casa**. Se una casa convalida già i turni con un modulo locale, lascia disattivata questa opzione su entrambe. Il nodo che convalida invia le conferme tramite la sincronizzazione esistente. L’altra casa deve solo riceverle.
 
 La convalida conta i turni previsti dei giorni passati del mese corrente come lavorati e conserva gli orari. Non tocca le eccezioni o le giornate in conflitto. L’ultimo giorno viene chiuso al cambio del mese se il nodo è in funzione. Se il nodo era spento, controlla il consuntivo prima di emettere il cedolino. Le correzioni del mese corrente aggiornano i totali. Le giornate dei mesi precedenti sono consultabili. Il blocco dipende dal mese del calendario di Home Assistant e non verifica l’emissione effettiva del cedolino. La sincronizzazione può ancora ricevere revisioni remote.
+
+### Escludere turni dalla convalida
+
+Per sospendere la convalida di una sola sede, inserisci nel blocco `presenze_pulizie:` su entrambi i nodi gli stessi intervalli, estremi inclusi. Usa il nome esatto della sede. Le giornate rimangono previste. La conferma esplicita e i giustificativi restano disponibili nel mese aperto. Non rimuovere un intervallo finché il mese interessato non è chiuso se vuoi evitare un recupero automatico.
+
+```yaml
+  esclusioni_convalida:
+    - sede: "Sede A"
+      dal: "2030-07-01"
+      al: "2030-07-15"
+```
 
 ## Installazione da Marketplace
 

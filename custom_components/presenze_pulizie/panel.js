@@ -514,7 +514,8 @@ class Register extends HTMLElement {
       f.elements.start.value="14:00";
       f.elements.end.value="17:00";
     }
-    if(row && versions.length===1 && v.status==="Prevista" && v.day<=today())
+    if(row && versions.length===1 && v.status==="Prevista" && v.day<=today() &&
+       !this.data.exclusions?.some(p=>p.sede===v.site && p.dal<=v.day && v.day<=p.al))
       f.elements.status.value="Presente";
     this.leave=null;
     f.elements.status.onchange();

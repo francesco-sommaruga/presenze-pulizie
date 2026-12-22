@@ -2,22 +2,31 @@
 
 MONTH_CLOSED = "Non è possibile modificare questo mese perché il cedolino è già stato generato."
 
-def check_open(rows, row, value, today):
+def excluded(value, periods):
+    return any(
+        p["sede"] == value["site"] and p["dal"] <= value["day"] <= p["al"]
+        for p in periods
+    )
+
+
+def check_open(rows, row, value, today, periods=()):
     # Check both dates, including deletes and attempts to move a closed day.
     values = [head["value"] for head in rows.get(row, [])] + [value]
     if any(v and v["day"][:7] < today[:7] for v in values):
         raise ValueError(MONTH_CLOSED)
-    if value and value["day"] < today and value["status"] == "Prevista":
+    if value and value["day"] < today and value["status"] == "Prevista" and not excluded(value, periods):
         return dict(value, status="Presente")
     return value
 
-def finish_days(db, rows, today, rollover):
+def finish_days(db, rows, today, rollover, periods=()):
     done = []
     for row, heads in rows.items():
         if len(heads) != 1:
             continue
         v = heads[0]["value"]
         if not v or v["status"] != "Prevista" or not v["planned"] or v.get("holiday"):
+            continue
+        if excluded(v, periods):
             continue
         d = v["day"]
         if not (today[:7] == d[:7] and d < today or d == rollover):

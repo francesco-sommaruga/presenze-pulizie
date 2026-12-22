@@ -21,3 +21,13 @@ for d,v in [(days[0],None),(days[0],dict(day=days[2])),('',dict(day=days[0]))]:
 for st in ['Ferie','Permesso','Assente','Prevista']:
     assert guard(rows,days[1],dict(day=days[1],status=st),days[9])['status']==('Presente' if st=='Prevista' else st)
 print('OK')
+
+periods = [dict(sede="Sede A", dal=days[1], al=days[2])]
+for site in ["Sede A", "Sede B"]:
+    row = dict(day=days[1], site=site, status="Prevista", planned=180)
+    test_rows = {days[1]: [dict(id=days[1], value=row)]}
+    result = finish(Fake(), test_rows, days[9], None, periods)
+    assert result == ([] if site == "Sede A" else [days[1]])
+    confirmed = guard(test_rows, days[1], row, days[9], periods)
+    assert confirmed["status"] == ("Prevista" if site == "Sede A" else "Presente")
+assert guard({}, "", dict(day=days[2], site="Sede A", status="Prevista"), days[9], periods)["status"] == "Prevista"
